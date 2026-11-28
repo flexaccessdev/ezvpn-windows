@@ -200,6 +200,26 @@ The user guide — install, the first launch, auth keys, profiles, reconnects,
 the tray, and troubleshooting — is on the website:
 [flexaccess.dev/ezvpn/windows](https://flexaccess.dev/ezvpn/windows).
 
+### Server node id
+
+The app's **Server node id** is the server's endpoint ID. The server prints it
+when it starts; on a server running as a service, print it from the server key:
+
+```bash
+ezvpn show-server-id --secret-file ./vpn-server.key
+```
+
+### Connection states
+
+| Status | Meaning |
+|---|---|
+| Connecting… | Reaching the server. |
+| Connected | The tunnel is up. |
+| Reconnecting… | An attempt has failed and the core is retrying; the card says how many attempts have failed and when the next one is due. |
+| Couldn't connect | The tunnel could not be started at all. The reason is shown below; fix it and connect again. |
+| Stopped | The core stopped trying, with the reason below: retries used up, a permanent error such as a refused key, or a dropped connection with automatic reconnect off. |
+| Disconnected | Not connected. |
+
 ## Logs
 
 The app logs to `%ProgramData%\ezvpn\ezvpn.log`, with the previous run kept as
