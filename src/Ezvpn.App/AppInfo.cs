@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Reflection;
+using Ezvpn.Core.Interop;
 
 namespace Ezvpn.App;
 
@@ -22,8 +24,14 @@ public static class AppInfo
     /// </summary>
     public static string CoreVersion { get; } = ComputeCoreVersion();
 
-    /// <summary>Both numbers on one line, e.g. "v0.1.0 · core v0.0.44".</summary>
-    public static string Summary { get; } = $"{Version} · core {CoreVersion}";
+    /// <summary>
+    /// The VPN protocol the loaded ezvpn.dll speaks (<see cref="CoreInfo.ProtocolVersion"/>),
+    /// e.g. "8": what the user compares with the server's <c>ezvpn --version</c>.
+    /// </summary>
+    public static string ProtocolVersion { get; } = CoreInfo.ProtocolVersion.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>All three on one line, e.g. "v0.1.0 · core v0.0.44 · protocol 8".</summary>
+    public static string Summary { get; } = $"{Version} · core {CoreVersion} · protocol {ProtocolVersion}";
 
     private static string ComputeVersion()
     {
