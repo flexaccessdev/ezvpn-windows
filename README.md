@@ -177,7 +177,8 @@ tree including uncommitted changes, so a Windows-only failure can be found
 without pushing:
 
 ```powershell
-pwsh ./ci/windows/remote.ps1            # build, test, publish, MSI — on the VM
+pwsh ./ci/windows/remote.ps1            # build, test, publish — on the VM
+pwsh ./ci/windows/remote.ps1 ci -Msi    # ...and the MSI, for installer/packaging changes
 pwsh ./ci/windows/remote.ps1 doctor     # what toolchain the VM has
 ```
 

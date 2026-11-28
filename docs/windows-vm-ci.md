@@ -3,8 +3,10 @@
 `.github/workflows/windows-ci.yml` runs four steps on a `windows-latest`
 runner: build the solution, run the Core tests, publish the self-contained app
 (which is where the native DLLs are *required*), and build the MSI. This
-describes how to run those same four steps on a local Windows Server VM, so a
-Windows-only failure can be found without pushing a branch and waiting.
+describes how to run those same steps on a local Windows Server VM, so a
+Windows-only failure can be found without pushing a branch and waiting. The VM
+run stops after publish unless asked for the MSI (`ci -Msi`): only a change to
+the installer or what it packages needs it.
 
 This mirrors the setup in the sibling [`wrustic`](../../wrustic) repo — same
 VM, same three-file shape — and shares the VM with it.
@@ -31,7 +33,8 @@ on the Mac) and only shells out to `ssh`, `scp` and `tar`.
 ## Using it
 
 ```powershell
-pwsh ./ci/windows/remote.ps1              # build, test, publish, MSI
+pwsh ./ci/windows/remote.ps1              # build, test, publish
+pwsh ./ci/windows/remote.ps1 ci -Msi      # ...and the MSI (installer/packaging changes)
 pwsh ./ci/windows/remote.ps1 shell        # interactive shell on the VM, in the tree
 pwsh ./ci/windows/remote.ps1 doctor       # report on the VM, change nothing
 pwsh ./ci/windows/remote.ps1 clean        # drop the VM's NuGet cache (and any old restic snapshots)
@@ -182,6 +185,6 @@ Worth knowing before trusting a green run:
 - **It runs as Administrator.** The app itself is elevation-dependent, so
   anything that ever grows a privilege check sees something different here than
   on the runner.
-- **Nothing here launches the app.** Both this and GitHub CI stop at the MSI:
+- **Nothing here launches the app.** Both this and GitHub CI stop at publish or the MSI:
   there is no wintun adapter, no iroh server and no interactive desktop
   session, so connecting a tunnel is still a manual test on a real machine.
