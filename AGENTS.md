@@ -96,3 +96,9 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   state; `MainWindow` drives both from `TunnelsManager.Current` (the tunnel that
   is up or still in setup). The menu lists every profile (picking one connects
   it); Disconnect acts on `Current`, never on the window's selection.
+- User guides live on the website, not in this repo:
+  <https://flexaccess.dev/ezvpn/windows> (source:
+  `../flexaccess.dev/src/guides/ezvpn/windows.tsx`; the README's "Using the
+  app" links to it). After a user-facing change (UI labels, settings,
+  behavior), check whether that guide needs updating. Development docs
+  (building, CI, the installer, releases, the mock keychain) stay here.

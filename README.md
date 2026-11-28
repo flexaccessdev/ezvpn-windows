@@ -9,6 +9,13 @@ from .NET.
 Scoped for development-signed personal use on x64 Windows — the MSI is unsigned,
 and ARM64 packaging is currently out of scope.
 
+## Install
+
+Download the unsigned x64 `ezvpn.msi` from the
+[latest release](https://github.com/flexaccessdev/ezvpn-windows/releases/latest)
+and run it (SmartScreen: *More info* → *Run anyway*); it bundles `wintun.dll`.
+See [the user guide](https://flexaccess.dev/ezvpn/windows#install).
+
 ## How it works
 
 The VPN transport is [iroh](https://github.com/n0-computer/iroh) (Rust-only), so
@@ -187,43 +194,13 @@ See [`docs/windows-vm-ci.md`](docs/windows-vm-ci.md) for the VM, provisioning
 Windows dev box, `.\ci\windows\ci.ps1` runs the same steps locally with no VM
 involved.
 
-## Usage
+## Using the app
 
-1. Launch ezvpn (accept the UAC prompt). With nothing set up yet, the window
-   walks you through the two steps below.
-2. Create an **auth key** (*Auth keys* in the left pane, or *Manage keys…* in
-   the profile editor): name it and leave the secret blank to generate a fresh
-   ed25519 keypair — or paste an `ed25519-sec:…` secret from another device to
-   reuse that identity. Copy the key's **public** half onto the server's
-   `authorized_keys` file; the secret never leaves the machine except through the
-   explicit copy action.
-3. *Add profile* (Ctrl+N): give it a name, the server's iroh node id, the auth
-   key to authenticate with (picked for you when there is only one), and
-   optional split-tunnel routes (`10.0.0.0/8`, `fd00::/8`, …). Custom relays and
-   reconnect limits sit under *Advanced*. With custom relays, list every relay
-   the server is configured with: they turn off iroh address lookup, so these
-   URLs are the client's only way to find the server, which may be homed on any
-   of them. The relay token and *QUIC address discovery* (on by default, all the
-   relays or none) apply only to custom relays; turn discovery off for relays
-   behind a Cloudflare Tunnel or another HTTP-only front, which cannot serve it
-   and otherwise delay each connect by up to 3 s.
-4. Select it and **Connect**. The status card shows the state, uptime and
-   assigned IP; the *Connection* section adds the gateway and routes, and
-   **Connection path…** takes a snapshot of the live iroh paths (the one in use
-   marked active) and custom-relay health, as on Apple and Android. A server
-   that is down, or a connection that drops, is retried by the core with backoff
-   (1s doubling to 60s) for as long as it takes; while that runs the card says
-   how many attempts have failed and when the next one is due, with the last
-   error below it. Only one tunnel runs at a time: on another profile the
-   button reads **Switch here** and says which tunnel it will disconnect.
-5. **Disconnect** (or **Cancel** while still connecting) tears down the tunnel
-   and routes. The tray icon's menu lists every profile — pick one to connect
-   it — and its tooltip shows the current tunnel's state.
+The user guide — install, the first launch, auth keys, profiles, reconnects,
+the tray, and troubleshooting — is on the website:
+[flexaccess.dev/ezvpn/windows](https://flexaccess.dev/ezvpn/windows).
 
-Keys are shared across profiles: several profiles can authenticate with the same
-device identity. A profile keeps its own copy of the secret it was saved with, so
-deleting a key from the list doesn't break profiles already using it — but they
-can't be re-saved until a key is picked again.
+## Logs
 
 The app logs to `%ProgramData%\ezvpn\ezvpn.log`, with the previous run kept as
 `ezvpn.log.1`: the Rust core's log, filtered by `RUST_LOG` (default
