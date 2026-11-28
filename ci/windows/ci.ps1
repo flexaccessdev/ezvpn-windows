@@ -1,6 +1,7 @@
 # The steps from .github/workflows/windows-ci.yml, in the same order, with the
-# same flags. When this file and that workflow disagree, the workflow is right
-# and this is stale — it exists to say what CI will say before CI is asked.
+# same flags (the MSI only with -Msi, see below). When this file and that
+# workflow disagree, the workflow is right and this is stale — it exists to say
+# what CI will say before CI is asked.
 #
 # This runs natively on whatever Windows machine it is invoked on: the CI VM
 # (see ci\windows\remote.ps1) or a dev box. It installs nothing and changes no
@@ -9,6 +10,11 @@
 # Windows PowerShell 5.1 does not fail on a non-zero exit from a native
 # command, whatever $ErrorActionPreference says, so every step checks
 # $LASTEXITCODE by hand.
+#
+# A run stops after publish unless -Msi is given: the app is meant to be
+# portable, so the self-contained publish is what a change has to keep working.
+# Only a change to the installer or what it packages needs the MSI step.
+param([switch] $Msi)
 $ErrorActionPreference = 'Stop'
 
 # Invoked over ssh the working directory is the login user's home, not the
@@ -60,6 +66,12 @@ foreach ($dll in 'ezvpn.dll', 'wintun.dll') {
         Write-Host "FAILED: $dll missing from publish"
         exit 1
     }
+}
+
+if (-not $Msi) {
+    Write-Host ''
+    Write-Host 'all steps passed (MSI not built: pass -Msi to build it)'
+    exit 0
 }
 
 # Must stay in step with release.yml and the MSI step of windows-ci.yml, or
