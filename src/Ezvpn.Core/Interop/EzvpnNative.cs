@@ -15,6 +15,10 @@ internal static partial class EzvpnNative
     [LibraryImport(Dll, EntryPoint = "ezvpn_init_logging")]
     internal static partial void InitLogging();
 
+    /// <summary>The VPN protocol version the library speaks.</summary>
+    [LibraryImport(Dll, EntryPoint = "ezvpn_protocol_version")]
+    internal static partial ushort ProtocolVersion();
+
     /// <summary>
     /// Generate a fresh client keypair, written to <paramref name="outBuf"/> as
     /// <c>{"created":…,"public_key":"ed25519-pub:…","secret_key":"ed25519-sec:…"}</c>.
