@@ -6,8 +6,7 @@ IP-over-QUIC VPN. This is the Windows sibling of
 that drives the `ezvpn` Rust core through its C FFI (`ezvpn.dll`), P/Invoked
 from .NET.
 
-Scoped for development-signed personal use on x64 Windows — the MSI is unsigned,
-and ARM64 packaging is currently out of scope.
+The app is distributed as an unsigned MSI for x64 Windows.
 
 ## Install
 
@@ -18,11 +17,9 @@ See [the user guide](https://flexaccess.dev/ezvpn/windows#install).
 
 ## How it works
 
-The VPN transport is [iroh](https://github.com/n0-computer/iroh) (Rust-only), so
-the app cannot reimplement the protocol in managed code — it reuses the Rust
-core. Unlike the Apple app (whose Network Extension is handed a `utun` fd), the
-Windows FFI wraps the desktop `VpnClient`, which creates the **wintun** adapter
-and installs routes itself. So:
+The app reuses the Rust core for the VPN protocol and its
+[iroh](https://github.com/n0-computer/iroh) transport. The Windows FFI wraps the
+desktop `VpnClient`, which creates the **wintun** adapter and installs routes.
 
 - The whole GUI runs **elevated** (the app manifest requests Administrator; a UAC
   prompt appears at launch). There is no separate service and no IPC — the tunnel
