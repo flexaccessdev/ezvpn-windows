@@ -161,6 +161,7 @@
 
                                 <Grid Grid.Column="2" VerticalAlignment="Center">
                                     <Button x:Name="ConnectButton" Content="{Binding ConnectButtonText}" MinWidth="120"
+                                            IsEnabled="{Binding ConnectEnabled}"
                                             Style="{ThemeResource AccentButtonStyle}"
                                             Visibility="{Binding CanConnect, Converter={StaticResource BoolToVisibility}}"
                                             Click="ConnectButton_Click" />
@@ -171,7 +172,19 @@
                             </Grid>
                         </Border>
 
+                        <!-- The info bars below are collapsed while closed too: a closed
+                             InfoBar is still a (zero-height) child, and the panel's
+                             spacing around each would leave a gap. -->
+                        <!-- A profile saved without the server key fingerprint the
+                             core requires: Connect stays off until it is entered. -->
+                        <InfoBar IsOpen="{Binding ShowsMissingFingerprint}" Severity="Warning"
+                                 Visibility="{Binding ShowsMissingFingerprint, Converter={StaticResource BoolToVisibility}}"
+                                 Title="No server key fingerprint"
+                                 Message="This PC connects only to a server that proves its key. Edit the profile and enter the fingerprint the server logs at startup (SHA384:…)."
+                                 IsClosable="False" />
+
                         <InfoBar IsOpen="{Binding HasError}" Severity="Error"
+                                 Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"
                                  Message="{Binding ErrorText}"
                                  IsClosable="False" />
 
@@ -179,6 +192,7 @@
                              status card shows its progress; this is why the last
                              attempt failed. -->
                         <InfoBar IsOpen="{Binding HasReconnectError}" Severity="Warning"
+                                 Visibility="{Binding HasReconnectError, Converter={StaticResource BoolToVisibility}}"
                                  Title="Last attempt failed" Message="{Binding ReconnectErrorText}"
                                  IsClosable="False" />
 
@@ -248,6 +262,7 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
                                     <TextBlock Grid.Row="0" Text="Server node id" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" />
@@ -266,17 +281,34 @@
                                         </Button>
                                     </Grid>
 
-                                    <TextBlock Grid.Row="1" Text="Auth key" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding AuthKeyName}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="1" Text="Server key fingerprint" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" />
+                                    <Grid Grid.Row="1" Grid.Column="1" ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding ServerFingerprintText}" FontFamily="Consolas"
+                                                   IsTextSelectionEnabled="True" TextWrapping="Wrap"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" Click="CopyFingerprint_Click" VerticalAlignment="Center"
+                                                Padding="6" ToolTipService.ToolTip="Copy fingerprint"
+                                                AutomationProperties.Name="Copy server key fingerprint"
+                                                Visibility="{Binding LacksServerFingerprint, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                                            <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                                        </Button>
+                                    </Grid>
 
-                                    <TextBlock Grid.Row="2" Text="Relays" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding RelaysText}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="2" Text="Auth key" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding AuthKeyName}" TextWrapping="Wrap" />
 
-                                    <TextBlock Grid.Row="3" Text="Routes" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ConfiguredRoutesText}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="3" Text="Relays" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding RelaysText}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
 
-                                    <TextBlock Grid.Row="4" Text="Reconnect" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ReconnectPolicyText}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="4" Text="Routes" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ConfiguredRoutesText}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+
+                                    <TextBlock Grid.Row="5" Text="Reconnect" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding ReconnectPolicyText}" TextWrapping="Wrap" />
                                 </Grid>
                             </Border>
                         </StackPanel>

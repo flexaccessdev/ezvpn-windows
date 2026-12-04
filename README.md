@@ -200,7 +200,7 @@ The user guide — install, the first launch, auth keys, profiles, reconnects,
 the tray, and troubleshooting — is on the website:
 [flexaccess.dev/ezvpn/windows](https://flexaccess.dev/ezvpn/windows).
 
-### Server node id
+### Server node id and key fingerprint
 
 The app's **Server node id** is the server's endpoint ID. The server prints it
 when it starts; on a server running as a service, print it from the server key:
@@ -208,6 +208,20 @@ when it starts; on a server running as a service, print it from the server key:
 ```bash
 ezvpn show-server-id --secret-file ./vpn-server.key
 ```
+
+The **Server key fingerprint** (`SHA384:…`) is the fingerprint of the server's
+authentication key (`[auth] auth_key_file`), which the server also logs at
+startup. Every profile needs one: on each connection the server proves that key
+before the app sends its own ML-DSA-87 public key and proof or any VPN traffic.
+Print it from the key file with:
+
+```bash
+flexaccess-keys show-auth-key --private-key-file ./vpn-server-auth.key --fingerprint
+```
+
+The app's own auth keys are ML-DSA-87 keys (`mldsa87-sec:` / `mldsa87-pub:`);
+put a key's public half (about 3.5 KB of text — use the copy button) on the
+server's `authorized_keys` file.
 
 ### Connection states
 

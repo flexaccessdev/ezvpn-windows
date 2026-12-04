@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Ezvpn.App.Views;
 
@@ -10,6 +11,30 @@ internal static class CopyFeedback
 {
     private const string CheckGlyph = "";
     private static readonly TimeSpan Duration = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// Copy <paramref name="text"/> and flash <paramref name="button"/>, for
+    /// values that are not secret. Returns null, or why the copy failed (another
+    /// process can hold the clipboard): nothing flashes then, and a caller whose
+    /// value is not selectable on screen should show the reason.
+    /// </summary>
+    public static string? CopyAndFlash(Button? button, string text)
+    {
+        try
+        {
+            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            package.SetText(text);
+            Clipboard.SetContent(package);
+        }
+        catch (Exception ex)
+        {
+            // A clipboard failure can carry an empty message; the HRESULT still
+            // names it (0x800401D0 is CLIPBRD_E_CANT_OPEN).
+            return string.IsNullOrWhiteSpace(ex.Message) ? $"error 0x{ex.HResult:X8}" : ex.Message;
+        }
+        Flash(button);
+        return null;
+    }
 
     /// <summary>Flash a check mark on a button whose content is a <see cref="FontIcon"/>.</summary>
     public static async void Flash(Button? button)

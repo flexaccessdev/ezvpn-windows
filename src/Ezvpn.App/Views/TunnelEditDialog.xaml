@@ -15,14 +15,21 @@
     <ScrollViewer x:Name="FormScroller">
         <StackPanel Spacing="14" MinWidth="460" Padding="0,0,12,0">
 
-            <InfoBar x:Name="ErrorBar" IsOpen="False" Severity="Error"
-                     IsClosable="False" Title="Can't save yet" />
+            <InfoBar x:Name="ErrorBar" IsOpen="False" Severity="Error" IsClosable="False" />
 
             <TextBox x:Name="NameBox" Header="Name" PlaceholderText="e.g. work" />
 
             <TextBox x:Name="NodeIdBox" Header="Server node id"
                      PlaceholderText="The server's iroh endpoint id"
                      Description="Printed by the server when it starts."
+                     FontFamily="Consolas"
+                     TextWrapping="Wrap" AcceptsReturn="False" />
+
+            <!-- Required by the core: the server proves the key behind this
+                 fingerprint before the client sends its own key or any traffic. -->
+            <TextBox x:Name="FingerprintBox" Header="Server key fingerprint"
+                     PlaceholderText="SHA384:…"
+                     Description="Logged by the server at startup."
                      FontFamily="Consolas"
                      TextWrapping="Wrap" AcceptsReturn="False" />
 
@@ -40,10 +47,28 @@
                             VerticalAlignment="Bottom" Click="OnManageKeys" />
                 </Grid>
 
-                <TextBlock x:Name="PublicKeyText" TextWrapping="Wrap" FontFamily="Consolas"
-                           Visibility="Collapsed" IsTextSelectionEnabled="True"
-                           Style="{ThemeResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <!-- An ML-DSA-87 public key is about 3.5 KB of text: show one
+                     trimmed line and copy the whole key with the button. -->
+                <Grid x:Name="PublicKeyRow" ColumnSpacing="8" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="0" VerticalAlignment="Center">
+                        <TextBlock Text="Public key — must be in the server's authorized_keys"
+                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="PublicKeyText" FontFamily="Consolas"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Click="OnCopyPublicKey" VerticalAlignment="Center"
+                            Padding="6" ToolTipService.ToolTip="Copy public key"
+                            AutomationProperties.Name="Copy public key">
+                        <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                    </Button>
+                </Grid>
             </StackPanel>
 
             <InfoBar x:Name="NoKeysBar" IsOpen="False" Severity="Informational" IsClosable="False"

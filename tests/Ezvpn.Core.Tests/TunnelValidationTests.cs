@@ -24,6 +24,16 @@ public class TunnelValidationTests
     }
 
     [Fact]
+    public void ValidateServerFingerprint_IsRequiredAndExact()
+    {
+        Assert.Contains("required", TunnelValidation.ValidateServerFingerprint(null));
+        Assert.Contains("required", TunnelValidation.ValidateServerFingerprint("   "));
+        Assert.Contains("not a server key fingerprint", TunnelValidation.ValidateServerFingerprint("SHA384:abc"));
+        Assert.Null(TunnelValidation.ValidateServerFingerprint(TestKeys.Fingerprint));
+        Assert.Null(TunnelValidation.ValidateServerFingerprint($" {TestKeys.Fingerprint} "));
+    }
+
+    [Fact]
     public void ValidateAuthKeyId_IsRequired()
     {
         Assert.NotNull(TunnelValidation.ValidateAuthKeyId(null));

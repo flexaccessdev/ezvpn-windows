@@ -35,13 +35,35 @@ public sealed class TunnelViewModel : ObservableObject
         Profile = profile;
     }
 
-    public TunnelProfile Profile { get; }
+    public TunnelProfile Profile { get; private set; }
 
     public Guid Id => Profile.Id;
 
     public string Name => Profile.Name;
 
     public string ServerNodeId => Profile.ServerNodeId;
+
+    /// <summary>The pinned server key fingerprint, or a notice when there is none to show.</summary>
+    public string ServerFingerprintText => LacksServerFingerprint
+        ? "None"
+        : Profile.ServerFingerprint.Trim();
+
+    /// <summary>
+    /// The saved profile has no valid server key fingerprint, which the core
+    /// requires: it cannot connect until one is entered in the editor. Derived
+    /// from the profile, so it clears as soon as a corrected one is saved.
+    /// </summary>
+    public bool LacksServerFingerprint => !Profile.HasValidServerFingerprint;
+
+    /// <summary>
+    /// Whether Connect can be pressed: it is offered (<see cref="CanConnect"/>) and
+    /// the profile has what the core needs. A tunnel already running stays
+    /// stoppable either way.
+    /// </summary>
+    public bool ConnectEnabled => CanConnect && !LacksServerFingerprint;
+
+    /// <summary>Shown in the detail pane while <see cref="LacksServerFingerprint"/> keeps Connect off.</summary>
+    public bool ShowsMissingFingerprint => CanConnect && LacksServerFingerprint;
 
     /// <summary>
     /// The display name of the auth key this profile connects with, kept in sync
@@ -138,6 +160,7 @@ public sealed class TunnelViewModel : ObservableObject
     /// </summary>
     public string StatusDetailText => State switch
     {
+        _ when ShowsMissingFingerprint => "Can't connect without the server key fingerprint.",
         ConnectionState.Connected when AssignedIp != "—" => $"Up {ConnectedSinceText} · {AssignedIp}",
         ConnectionState.Connected => $"Up {ConnectedSinceText}",
         ConnectionState.Connecting when IsReconnecting => ReconnectText,
@@ -155,7 +178,7 @@ public sealed class TunnelViewModel : ObservableObject
     public string ListStatusText =>
         State == ConnectionState.Connected && _status?.AssignedIp is { Length: > 0 } ip
             ? $"Connected · {ip}"
-            : StateText;
+            : ShowsMissingFingerprint ? "No server key fingerprint" : StateText;
 
     /// <summary>"Cancel" while still connecting (nothing is up yet), else "Disconnect".</summary>
     public string DisconnectButtonText => State == ConnectionState.Connecting ? "Cancel" : "Disconnect";
@@ -299,8 +322,16 @@ public sealed class TunnelViewModel : ObservableObject
         }
     }
 
-    /// <summary>Re-raise all bindings after the underlying profile is edited.</summary>
-    public void NotifyProfileChanged() => OnAllPropertiesChanged();
+    /// <summary>
+    /// Swap in the saved edit of this profile (same id) and re-raise every
+    /// binding. The profile is replaced rather than edited in place, so a
+    /// failed save never leaves unsaved settings on the live profile.
+    /// </summary>
+    public void ReplaceProfile(TunnelProfile saved)
+    {
+        Profile = saved;
+        OnAllPropertiesChanged();
+    }
 
     private static string Join(string? v4, string? v6)
     {

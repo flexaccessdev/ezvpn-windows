@@ -133,10 +133,20 @@ public sealed class TunnelsManager : ObservableObject
         return vm;
     }
 
-    /// <summary>Persist edits to an existing profile and its secrets.</summary>
-    public void Update(TunnelViewModel vm, string? relayAuthToken)
+    /// <summary>
+    /// Persist <paramref name="edited"/> (an edited copy of the profile, see
+    /// <see cref="TunnelProfile.Clone"/>) and its secrets, then make it the
+    /// view model's profile. When a write fails nothing changes: the prior
+    /// credentials are restored, the live profile is untouched, and the
+    /// exception propagates for the editor to show.
+    /// </summary>
+    public void Update(TunnelViewModel vm, TunnelProfile edited, string? relayAuthToken)
     {
-        var authKey = RequireAuthKey(vm.Profile);
+        if (edited.Id != vm.Profile.Id)
+        {
+            throw new ArgumentException("The edited profile is not this view model's.", nameof(edited));
+        }
+        var authKey = RequireAuthKey(edited);
 
         // Write the credentials first (nothing on disk changes if they fail),
         // then the profile atomically. If a later step fails, restore the prior
@@ -155,7 +165,7 @@ public sealed class TunnelsManager : ObservableObject
         }
         try
         {
-            _store.Save(vm.Profile);
+            _store.Save(edited);
         }
         catch
         {
@@ -164,8 +174,8 @@ public sealed class TunnelsManager : ObservableObject
             throw;
         }
 
+        vm.ReplaceProfile(edited);
         vm.AuthKeyName = KeyNameFor(vm.Profile);
-        vm.NotifyProfileChanged();
         // Other profiles name this one in their "switch from" hint.
         RefreshCurrentMarkers();
     }
@@ -265,7 +275,10 @@ public sealed class TunnelsManager : ObservableObject
     /// </summary>
     public async Task ConnectAsync(TunnelViewModel vm)
     {
-        if (_shuttingDown)
+        // The core refuses a profile without a valid server key fingerprint:
+        // never tear down a working tunnel to switch to one. Every entry point
+        // shows why from the same check (TunnelViewModel.LacksServerFingerprint).
+        if (_shuttingDown || vm.LacksServerFingerprint)
         {
             return;
         }

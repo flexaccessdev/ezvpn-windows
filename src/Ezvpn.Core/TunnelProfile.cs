@@ -6,7 +6,7 @@ namespace Ezvpn.Core;
 /// A saved VPN connection profile. Mirrors the Apple app's <c>TunnelProfile</c>.
 /// There is no server IP/port/hostname — the "server address" is an iroh
 /// <see cref="ServerNodeId"/> (endpoint id). No secret is stored here: the
-/// client's ed25519 auth key and the optional relay bearer token live in Windows
+/// client's ML-DSA-87 auth key and the optional relay bearer token live in Windows
 /// Credential Manager keyed by <see cref="Id"/> (see <c>SecretStore</c>).
 /// </summary>
 public sealed class TunnelProfile
@@ -22,6 +22,27 @@ public sealed class TunnelProfile
     /// <summary>The server's iroh endpoint id (node id).</summary>
     [JsonPropertyName("serverNodeId")]
     public string ServerNodeId { get; set; } = "";
+
+    /// <summary>
+    /// Fingerprint (<c>SHA384:…</c>) of the server's authentication key, as the
+    /// server logs it at startup. The core requires it: the server must prove
+    /// that key on every connection before the client sends its own key or any
+    /// VPN traffic. Not a secret.
+    ///
+    /// Empty when absent from the JSON, so a profile saved without one (or with
+    /// a hand-edited one that no longer parses) still loads and can be repaired
+    /// in the editor; <see cref="HasValidServerFingerprint"/> is what keeps it
+    /// from connecting meanwhile.
+    /// </summary>
+    [JsonPropertyName("serverFingerprint")]
+    public string ServerFingerprint { get; set; } = "";
+
+    /// <summary>
+    /// Whether <see cref="ServerFingerprint"/> is one the core accepts. Every
+    /// connect entry point refuses a profile without one, and the UI says why.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasValidServerFingerprint => ServerKeyFingerprint.IsValid(ServerFingerprint);
 
     /// <summary>
     /// Which key from the app's shared auth-key list this profile authenticates
@@ -76,4 +97,17 @@ public sealed class TunnelProfile
     /// </summary>
     [JsonIgnore]
     public string Instance => "gui_" + Id.ToString("N");
+
+    /// <summary>
+    /// A copy to edit, with its own lists, so an edit reaches the live profile
+    /// only once it has been saved.
+    /// </summary>
+    public TunnelProfile Clone()
+    {
+        var copy = (TunnelProfile)MemberwiseClone();
+        copy.RelayUrls = new List<string>(RelayUrls);
+        copy.Routes = new List<string>(Routes);
+        copy.Routes6 = new List<string>(Routes6);
+        return copy;
+    }
 }

@@ -1,6 +1,7 @@
 using Ezvpn.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace Ezvpn.App.Views;
 
@@ -30,6 +31,17 @@ public sealed partial class TunnelEditDialog : ContentDialog
     /// deleted and must be chosen deliberately.
     /// </summary>
     public bool PreselectSingleKey { get; set; }
+
+    /// <summary>
+    /// Run when Save is pressed and the form is valid, before the dialog closes:
+    /// applies the edit and returns null, or returns why it can't be saved now
+    /// (shown in the editor, which stays open). Set for an edit, where the
+    /// caller saves here rather than after <c>ShowAsync</c> returns.
+    /// </summary>
+    public Func<string?>? Save { get; set; }
+
+    // Whether the error bar is showing a failed copy (cleared by the next good one).
+    private bool _showingCopyError;
 
     /// <summary>Names to reject as duplicates (exclude the profile being edited).</summary>
     public void SetExistingNames(IEnumerable<string> names) => _existingNames = names.ToArray();
@@ -83,6 +95,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         NameBox.Text = profile.Name;
         NodeIdBox.Text = profile.ServerNodeId;
+        FingerprintBox.Text = profile.ServerFingerprint;
         RelayBox.Text = string.Join(", ", profile.RelayUrls);
         RelayTokenBox.Password = relayToken ?? "";
         QuicAddrDiscoveryCheck.IsChecked = profile.RelayQuicAddrDiscovery;
@@ -128,6 +141,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         profile.Name = NameBox.Text.Trim();
         profile.ServerNodeId = NodeIdBox.Text.Trim();
+        profile.ServerFingerprint = FingerprintBox.Text.Trim();
         profile.AuthKeyId = RequiredKeyId;
         profile.RelayUrls = TunnelValidation.SplitList(RelayBox.Text);
         profile.RelayQuicAddrDiscovery = QuicAddrDiscoveryCheck.IsChecked ?? true;
@@ -191,13 +205,33 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
-            PublicKeyText.Text = $"Public key — must be in the server's authorized_keys: {key.PublicKey}";
-            PublicKeyText.Visibility = Visibility.Visible;
+            PublicKeyText.Text = key.PublicKey;
+            PublicKeyRow.Visibility = Visibility.Visible;
         }
         else
         {
             PublicKeyText.Text = "";
-            PublicKeyText.Visibility = Visibility.Collapsed;
+            PublicKeyRow.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnCopyPublicKey(object sender, RoutedEventArgs args)
+    {
+        if (KeyBox.SelectedItem is AuthKeyStore.Key key)
+        {
+            // The key line is trimmed and not selectable, so a failed copy has to
+            // say so: there is no other way to get the key from here.
+            if (CopyFeedback.CopyAndFlash(sender as Button, key.PublicKey) is { } copyError)
+            {
+                ShowError("Couldn't copy the public key", $"Another app may be using the clipboard. Try again. ({copyError})");
+                _showingCopyError = true;
+            }
+            else if (_showingCopyError)
+            {
+                // Close only a copy error: a save error shown since then cleared the flag.
+                ErrorBar.IsOpen = false;
+                _showingCopyError = false;
+            }
         }
     }
 
@@ -253,21 +287,62 @@ public sealed partial class TunnelEditDialog : ContentDialog
 
     private void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
+        // Enter invokes Save on key-down, but NumberBox commits typed text only
+        // on key-up or focus loss: commit it now, or Save would read the old value.
+        CommitTypedNumber(MaxAttemptsBox);
         var (error, field) = Validate();
+        error ??= Save?.Invoke();
         if (error is not null)
         {
-            ErrorBar.Message = error;
-            ErrorBar.IsOpen = true;
             args.Cancel = true;
-            // The form scrolls; make sure the message is on screen, then put the
-            // cursor where the fix goes.
-            FormScroller.ChangeView(null, 0, null);
+            ShowError("Can't save yet", error);
             if (field == RelayBox)
             {
                 AdvancedExpander.IsExpanded = true;
             }
             field?.Focus(FocusState.Programmatic);
         }
+    }
+
+    /// <summary>
+    /// Make <paramref name="box"/> parse what is typed in it. Setting its Text
+    /// to the inner text box's text runs NumberBox's own validation, exactly as
+    /// Enter or leaving the field would; when the two already match, nothing is
+    /// pending.
+    /// </summary>
+    private static void CommitTypedNumber(NumberBox box)
+    {
+        if (FindDescendant<TextBox>(box, "InputBox") is { } input && input.Text != box.Text)
+        {
+            box.Text = input.Text;
+        }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && match.Name == name)
+            {
+                return match;
+            }
+            if (FindDescendant<T>(child, name) is { } found)
+            {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Show <paramref name="message"/> at the top of the form, scrolled into view.</summary>
+    private void ShowError(string title, string message)
+    {
+        _showingCopyError = false;
+        ErrorBar.Title = title;
+        ErrorBar.Message = message;
+        ErrorBar.IsOpen = true;
+        FormScroller.ChangeView(null, 0, null);
     }
 
     /// <summary>The first problem with the form, and the field to fix it in.</summary>
@@ -281,6 +356,11 @@ public sealed partial class TunnelEditDialog : ContentDialog
         if (TunnelValidation.ValidateServerNodeId(NodeIdBox.Text) is { } nodeError)
         {
             return (nodeError, NodeIdBox);
+        }
+
+        if (TunnelValidation.ValidateServerFingerprint(FingerprintBox.Text) is { } fingerprintError)
+        {
+            return (fingerprintError, FingerprintBox);
         }
 
         if (TunnelValidation.ValidateAuthKeyId(SelectedKeyId) is { } keyError)

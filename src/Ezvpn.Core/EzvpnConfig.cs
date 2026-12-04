@@ -18,9 +18,11 @@ public static class EzvpnConfig
     /// <summary>
     /// Serialize <paramref name="profile"/> plus its secrets into the
     /// <c>ezvpn_start</c> config JSON. <paramref name="authKey"/> is the client's
-    /// ed25519 secret key (<c>ed25519-sec:…</c>), whose public half must be on
+    /// ML-DSA-87 secret key (<c>mldsa87-sec:…</c>), whose public half must be on
     /// the server's authorized-keys file; it is required, and a null/blank key
-    /// throws <see cref="ArgumentException"/>.
+    /// throws <see cref="ArgumentException"/>. So is the profile's
+    /// <see cref="TunnelProfile.ServerFingerprint"/>: one that is not a valid
+    /// fingerprint throws rather than reaching the core.
     ///
     /// <paramref name="relayAuthToken"/> is the optional shared relay bearer
     /// token. It is only valid with custom relays: a non-blank token with no
@@ -32,11 +34,19 @@ public static class EzvpnConfig
     /// value it has: it is sent only with custom relays, and turning it off
     /// without any throws.
     /// </summary>
+    /// <summary>Why a profile without a valid server key fingerprint can't connect.</summary>
+    public const string MissingFingerprintMessage =
+        "This profile has no valid server key fingerprint. Edit it and enter the one the server logs at startup.";
+
     public static string Build(TunnelProfile profile, string? authKey, string? relayAuthToken = null)
     {
         if (string.IsNullOrWhiteSpace(authKey))
         {
             throw new ArgumentException("An auth key is required.", nameof(authKey));
+        }
+        if (!profile.HasValidServerFingerprint)
+        {
+            throw new ArgumentException(MissingFingerprintMessage, nameof(profile));
         }
 
         var relayToken = string.IsNullOrWhiteSpace(relayAuthToken) ? null : relayAuthToken;
@@ -56,6 +66,7 @@ public static class EzvpnConfig
         var dto = new StartConfigDto
         {
             ServerNodeId = profile.ServerNodeId,
+            ServerFingerprint = profile.ServerFingerprint.Trim(),
             AuthKey = authKey,
             RelayUrls = profile.RelayUrls,
             RelayAuthToken = relayToken,
@@ -73,6 +84,9 @@ public static class EzvpnConfig
     {
         [JsonPropertyName("server_node_id")]
         public string ServerNodeId { get; set; } = "";
+
+        [JsonPropertyName("server_fingerprint")]
+        public string ServerFingerprint { get; set; } = "";
 
         [JsonPropertyName("auth_key")]
         public string? AuthKey { get; set; }
