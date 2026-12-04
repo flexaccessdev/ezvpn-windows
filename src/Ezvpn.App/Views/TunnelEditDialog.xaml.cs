@@ -32,10 +32,15 @@ public sealed partial class TunnelEditDialog : ContentDialog
     public bool PreselectSingleKey { get; set; }
 
     /// <summary>
-    /// Checked when Save is pressed: a reason the form can't be saved right now
-    /// (shown in the editor, which stays open), or null. Set for an edit.
+    /// Run when Save is pressed and the form is valid, before the dialog closes:
+    /// applies the edit and returns null, or returns why it can't be saved now
+    /// (shown in the editor, which stays open). Set for an edit, where the
+    /// caller saves here rather than after <c>ShowAsync</c> returns.
     /// </summary>
-    public Func<string?>? SaveBlocker { get; set; }
+    public Func<string?>? Save { get; set; }
+
+    // Whether the error bar is showing a failed copy (cleared by the next good one).
+    private bool _showingCopyError;
 
     /// <summary>Names to reject as duplicates (exclude the profile being edited).</summary>
     public void SetExistingNames(IEnumerable<string> names) => _existingNames = names.ToArray();
@@ -218,6 +223,13 @@ public sealed partial class TunnelEditDialog : ContentDialog
             if (CopyFeedback.CopyAndFlash(sender as Button, key.PublicKey) is { } copyError)
             {
                 ShowError("Couldn't copy the public key", $"Another app may be using the clipboard. Try again. ({copyError})");
+                _showingCopyError = true;
+            }
+            else if (_showingCopyError)
+            {
+                // Close only a copy error: a save error shown since then cleared the flag.
+                ErrorBar.IsOpen = false;
+                _showingCopyError = false;
             }
         }
     }
@@ -275,7 +287,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
     private void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         var (error, field) = Validate();
-        error ??= SaveBlocker?.Invoke();
+        error ??= Save?.Invoke();
         if (error is not null)
         {
             args.Cancel = true;
@@ -291,6 +303,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
     /// <summary>Show <paramref name="message"/> at the top of the form, scrolled into view.</summary>
     private void ShowError(string title, string message)
     {
+        _showingCopyError = false;
         ErrorBar.Title = title;
         ErrorBar.Message = message;
         ErrorBar.IsOpen = true;

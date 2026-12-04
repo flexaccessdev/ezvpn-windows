@@ -443,17 +443,22 @@ public sealed partial class MainWindow : Window
         dialog.SetExistingNames(_manager.Tunnels.Where(t => t != vm).Select(t => t.Name));
         dialog.SetKeys(_manager.AuthKeys.Keys);
         dialog.LoadFrom(vm.Profile, _manager.LoadRelayToken(vm));
-        // The tray can still connect this profile while the editor is open; the
-        // running tunnel would keep the old settings, so Save waits for it to stop.
-        dialog.SaveBlocker = () => vm.CanConnect
-            ? null
-            : "This profile connected while you were editing it. Disconnect it, then save.";
-
-        if (await ShowEditDialogAsync(dialog) == ContentDialogResult.Primary)
+        // The tray can still connect this profile while the editor is open, and
+        // a running tunnel would keep the old settings. So the state is checked
+        // and the edit applied in one step on Save, before the dialog starts to
+        // close: once ShowAsync returns, the tray has had time to connect.
+        dialog.Save = () =>
         {
+            if (!vm.CanConnect)
+            {
+                return "This profile connected while you were editing it. Disconnect it, then save.";
+            }
             dialog.ApplyTo(vm.Profile);
             _manager.Update(vm, dialog.RelayToken);
-        }
+            return null;
+        };
+
+        await ShowEditDialogAsync(dialog);
     }
 
     /// <summary>
