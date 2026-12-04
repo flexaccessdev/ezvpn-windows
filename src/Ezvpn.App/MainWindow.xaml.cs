@@ -453,8 +453,18 @@ public sealed partial class MainWindow : Window
             {
                 return "This profile connected while you were editing it. Disconnect it, then save.";
             }
-            dialog.ApplyTo(vm.Profile);
-            _manager.Update(vm, dialog.RelayToken);
+            // Edit a copy: the live profile changes only once the write lands,
+            // and a failed write keeps the editor open to retry or cancel.
+            var edited = vm.Profile.Clone();
+            dialog.ApplyTo(edited);
+            try
+            {
+                _manager.Update(vm, edited, dialog.RelayToken);
+            }
+            catch (Exception ex)
+            {
+                return $"Couldn't save the profile: {ex.Message}";
+            }
             return null;
         };
 

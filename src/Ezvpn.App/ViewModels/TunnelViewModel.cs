@@ -35,7 +35,7 @@ public sealed class TunnelViewModel : ObservableObject
         Profile = profile;
     }
 
-    public TunnelProfile Profile { get; }
+    public TunnelProfile Profile { get; private set; }
 
     public Guid Id => Profile.Id;
 
@@ -322,8 +322,16 @@ public sealed class TunnelViewModel : ObservableObject
         }
     }
 
-    /// <summary>Re-raise all bindings after the underlying profile is edited.</summary>
-    public void NotifyProfileChanged() => OnAllPropertiesChanged();
+    /// <summary>
+    /// Swap in the saved edit of this profile (same id) and re-raise every
+    /// binding. The profile is replaced rather than edited in place, so a
+    /// failed save never leaves unsaved settings on the live profile.
+    /// </summary>
+    public void ReplaceProfile(TunnelProfile saved)
+    {
+        Profile = saved;
+        OnAllPropertiesChanged();
+    }
 
     private static string Join(string? v4, string? v6)
     {

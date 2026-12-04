@@ -97,4 +97,17 @@ public sealed class TunnelProfile
     /// </summary>
     [JsonIgnore]
     public string Instance => "gui_" + Id.ToString("N");
+
+    /// <summary>
+    /// A copy to edit, with its own lists, so an edit reaches the live profile
+    /// only once it has been saved.
+    /// </summary>
+    public TunnelProfile Clone()
+    {
+        var copy = (TunnelProfile)MemberwiseClone();
+        copy.RelayUrls = new List<string>(RelayUrls);
+        copy.Routes = new List<string>(Routes);
+        copy.Routes6 = new List<string>(Routes6);
+        return copy;
+    }
 }

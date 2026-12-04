@@ -114,6 +114,26 @@ public class TunnelProfileTests
     }
 
     [Fact]
+    public void CloneIsAnIndependentCopy()
+    {
+        var original = Sample();
+
+        var copy = original.Clone();
+        copy.Name = "edited";
+        copy.ServerFingerprint = "";
+        copy.RelayUrls.Add("https://other.example/");
+        copy.Routes.Clear();
+        copy.Routes6.Add("fd01::/16");
+
+        Assert.Equal(original.Id, copy.Id);
+        Assert.Equal("work", original.Name);
+        Assert.Equal(TestKeys.Fingerprint, original.ServerFingerprint);
+        Assert.Equal(new[] { "https://relay.example/" }, original.RelayUrls);
+        Assert.Equal(new[] { "10.0.0.0/8" }, original.Routes);
+        Assert.Equal(new[] { "fd00::/8" }, original.Routes6);
+    }
+
+    [Fact]
     public void AProfileWithoutAFingerprintLoadsButCannotConnect()
     {
         // Loaded rather than dropped, so the editor can repair it; the app keeps

@@ -1,6 +1,7 @@
 using Ezvpn.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace Ezvpn.App.Views;
 
@@ -286,6 +287,9 @@ public sealed partial class TunnelEditDialog : ContentDialog
 
     private void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
+        // Enter invokes Save on key-down, but NumberBox commits typed text only
+        // on key-up or focus loss: commit it now, or Save would read the old value.
+        CommitTypedNumber(MaxAttemptsBox);
         var (error, field) = Validate();
         error ??= Save?.Invoke();
         if (error is not null)
@@ -298,6 +302,37 @@ public sealed partial class TunnelEditDialog : ContentDialog
             }
             field?.Focus(FocusState.Programmatic);
         }
+    }
+
+    /// <summary>
+    /// Make <paramref name="box"/> parse what is typed in it. Setting its Text
+    /// to the inner text box's text runs NumberBox's own validation, exactly as
+    /// Enter or leaving the field would; when the two already match, nothing is
+    /// pending.
+    /// </summary>
+    private static void CommitTypedNumber(NumberBox box)
+    {
+        if (FindDescendant<TextBox>(box, "InputBox") is { } input && input.Text != box.Text)
+        {
+            box.Text = input.Text;
+        }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && match.Name == name)
+            {
+                return match;
+            }
+            if (FindDescendant<T>(child, name) is { } found)
+            {
+                return found;
+            }
+        }
+        return null;
     }
 
     /// <summary>Show <paramref name="message"/> at the top of the form, scrolled into view.</summary>
