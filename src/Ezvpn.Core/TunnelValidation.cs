@@ -59,6 +59,25 @@ public static class TunnelValidation
     }
 
     /// <summary>
+    /// Validate the server key fingerprint the profile pins. Unlike the node id
+    /// this check is exact (see <see cref="ServerKeyFingerprint.IsValid"/>), so a
+    /// mistyped fingerprint is caught on save rather than as a failed connect.
+    /// </summary>
+    public static string? ValidateServerFingerprint(string? fingerprint)
+    {
+        if (string.IsNullOrWhiteSpace(fingerprint))
+        {
+            return "Server key fingerprint is required — the server logs it at startup.";
+        }
+        if (!ServerKeyFingerprint.IsValid(fingerprint))
+        {
+            return "That is not a server key fingerprint. Paste the one the server logs at startup: "
+                + $"{ServerKeyFingerprint.Prefix} followed by {ServerKeyFingerprint.EncodedLength} characters.";
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Validate a profile's auth-key selection. A profile authenticates with one
     /// of the app's named keys (see <see cref="AuthKeyStore"/>), so an id is
     /// required; the secret itself is validated by the key store, which derives

@@ -23,7 +23,12 @@ public sealed class TrayIcon : IDisposable
     /// <param name="IsCurrent">Whether this is the tunnel that is up or coming up (checked).</param>
     /// <param name="StateText">Shown after the name for the current tunnel, e.g. "Connecting…".</param>
     /// <param name="Key">Opaque value handed back by <see cref="ProfileRequested"/>.</param>
-    public sealed record ProfileItem(string Name, bool IsCurrent, string? StateText, object Key);
+    /// <param name="BlockedReason">
+    /// Why the profile cannot be connected (shown after the name, row grayed
+    /// out), or null when picking it connects it.
+    /// </param>
+    public sealed record ProfileItem(
+        string Name, bool IsCurrent, string? StateText, object Key, string? BlockedReason = null);
 
     /// <summary>What the context menu shows, captured when it opens.</summary>
     public sealed record MenuState(IReadOnlyList<ProfileItem> Profiles, bool CanDisconnect);
@@ -263,11 +268,16 @@ public sealed class TrayIcon : IDisposable
                 var p = state.Profiles[i];
                 // '&' marks a mnemonic in menu text; double it to show it literally.
                 var label = p.Name.Replace("&", "&&");
-                if (p.IsCurrent && !string.IsNullOrEmpty(p.StateText))
+                if (p.BlockedReason is not null)
+                {
+                    label += "\t" + p.BlockedReason;
+                }
+                else if (p.IsCurrent && !string.IsNullOrEmpty(p.StateText))
                 {
                     label += "\t" + p.StateText;
                 }
-                AppendMenu(menu, MF_STRING | (p.IsCurrent ? MF_CHECKED : 0), (UIntPtr)(IdProfileBase + (uint)i), label);
+                var flags = MF_STRING | (p.IsCurrent ? MF_CHECKED : 0) | (p.BlockedReason is null ? 0 : MF_GRAYED);
+                AppendMenu(menu, flags, (UIntPtr)(IdProfileBase + (uint)i), label);
             }
             AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
             AppendMenu(menu, MF_STRING | (state.CanDisconnect ? 0 : MF_GRAYED), (UIntPtr)IdDisconnect, "Disconnect");

@@ -12,7 +12,7 @@ using Windows.System;
 namespace Ezvpn.App.Views;
 
 /// <summary>
-/// The auth-key manager: the app's shared, named ed25519 keys, with generate,
+/// The auth-key manager: the app's shared, named ML-DSA-87 keys, with generate,
 /// import (paste a secret from another device), rename, copy and delete — the
 /// Windows counterpart of the Apple/Android "Keys" screen.
 ///

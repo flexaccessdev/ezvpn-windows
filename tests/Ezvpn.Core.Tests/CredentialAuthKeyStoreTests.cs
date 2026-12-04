@@ -11,15 +11,15 @@ public class CredentialAuthKeyStoreTests
         var secrets = new MemorySecretBackend();
         var records = new CredentialAuthKeyStore(secrets);
 
-        records.Save(new StoredAuthKey("a", "laptop", "ed25519-sec:AAAA"));
-        records.Save(new StoredAuthKey("b", "desktop", "ed25519-sec:BBBB"));
-        records.Save(new StoredAuthKey("a", "renamed", "ed25519-sec:AAAA"));
+        records.Save(new StoredAuthKey("a", "laptop", "mldsa87-sec:AAAA"));
+        records.Save(new StoredAuthKey("b", "desktop", "mldsa87-sec:BBBB"));
+        records.Save(new StoredAuthKey("a", "renamed", "mldsa87-sec:AAAA"));
 
         Assert.Equal(
-            new[] { new StoredAuthKey("a", "renamed", "ed25519-sec:AAAA"), new StoredAuthKey("b", "desktop", "ed25519-sec:BBBB") },
+            new[] { new StoredAuthKey("a", "renamed", "mldsa87-sec:AAAA"), new StoredAuthKey("b", "desktop", "mldsa87-sec:BBBB") },
             records.LoadAll().OrderBy(r => r.Id));
         Assert.Equal(
-            """{"name":"renamed","secret":"ed25519-sec:AAAA"}""",
+            """{"name":"renamed","secret":"mldsa87-sec:AAAA"}""",
             secrets.Read(CredentialAuthKeyStore.KeyRecordPrefix + "a"));
 
         records.Delete("a");
@@ -30,16 +30,16 @@ public class CredentialAuthKeyStoreTests
     public void Load_SkipsUnreadableRecordsAndIgnoresOtherTargets()
     {
         var secrets = new MemorySecretBackend();
-        secrets.Write("ezvpn-key:good", """{"name":"laptop","secret":"ed25519-sec:AAAA"}""");
-        secrets.Write("ezvpn-key:nameless", """{"secret":"ed25519-sec:BBBB"}""");
+        secrets.Write("ezvpn-key:good", """{"name":"laptop","secret":"mldsa87-sec:AAAA"}""");
+        secrets.Write("ezvpn-key:nameless", """{"secret":"mldsa87-sec:BBBB"}""");
         secrets.Write("ezvpn-key:not-json", "garbage");
         secrets.Write("ezvpn-key:no-secret", """{"name":"x","secret":null}""");
-        secrets.Write("ezvpn-profile-key:0123", "ed25519-sec:CCCC");
+        secrets.Write("ezvpn-profile-key:0123", "mldsa87-sec:CCCC");
 
         var loaded = new CredentialAuthKeyStore(secrets).LoadAll().OrderBy(r => r.Id).ToList();
 
         Assert.Equal(
-            new[] { new StoredAuthKey("good", "laptop", "ed25519-sec:AAAA"), new StoredAuthKey("nameless", "", "ed25519-sec:BBBB") },
+            new[] { new StoredAuthKey("good", "laptop", "mldsa87-sec:AAAA"), new StoredAuthKey("nameless", "", "mldsa87-sec:BBBB") },
             loaded);
     }
 

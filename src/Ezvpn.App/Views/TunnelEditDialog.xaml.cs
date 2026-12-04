@@ -83,6 +83,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         NameBox.Text = profile.Name;
         NodeIdBox.Text = profile.ServerNodeId;
+        FingerprintBox.Text = profile.ServerFingerprint;
         RelayBox.Text = string.Join(", ", profile.RelayUrls);
         RelayTokenBox.Password = relayToken ?? "";
         QuicAddrDiscoveryCheck.IsChecked = profile.RelayQuicAddrDiscovery;
@@ -128,6 +129,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         profile.Name = NameBox.Text.Trim();
         profile.ServerNodeId = NodeIdBox.Text.Trim();
+        profile.ServerFingerprint = FingerprintBox.Text.Trim();
         profile.AuthKeyId = RequiredKeyId;
         profile.RelayUrls = TunnelValidation.SplitList(RelayBox.Text);
         profile.RelayQuicAddrDiscovery = QuicAddrDiscoveryCheck.IsChecked ?? true;
@@ -191,13 +193,21 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
-            PublicKeyText.Text = $"Public key — must be in the server's authorized_keys: {key.PublicKey}";
-            PublicKeyText.Visibility = Visibility.Visible;
+            PublicKeyText.Text = key.PublicKey;
+            PublicKeyRow.Visibility = Visibility.Visible;
         }
         else
         {
             PublicKeyText.Text = "";
-            PublicKeyText.Visibility = Visibility.Collapsed;
+            PublicKeyRow.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnCopyPublicKey(object sender, RoutedEventArgs args)
+    {
+        if (KeyBox.SelectedItem is AuthKeyStore.Key key)
+        {
+            CopyFeedback.CopyAndFlash(sender as Button, key.PublicKey);
         }
     }
 
@@ -281,6 +291,11 @@ public sealed partial class TunnelEditDialog : ContentDialog
         if (TunnelValidation.ValidateServerNodeId(NodeIdBox.Text) is { } nodeError)
         {
             return (nodeError, NodeIdBox);
+        }
+
+        if (TunnelValidation.ValidateServerFingerprint(FingerprintBox.Text) is { } fingerprintError)
+        {
+            return (fingerprintError, FingerprintBox);
         }
 
         if (TunnelValidation.ValidateAuthKeyId(SelectedKeyId) is { } keyError)

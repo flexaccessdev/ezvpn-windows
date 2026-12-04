@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Ezvpn.App.Views;
 
@@ -10,6 +11,27 @@ internal static class CopyFeedback
 {
     private const string CheckGlyph = "";
     private static readonly TimeSpan Duration = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// Copy <paramref name="text"/> and flash <paramref name="button"/>. For
+    /// values that are not secret and are shown on screen: when another process
+    /// holds the clipboard, nothing flashes and the user copies the shown text
+    /// by hand.
+    /// </summary>
+    public static void CopyAndFlash(Button? button, string text)
+    {
+        try
+        {
+            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            package.SetText(text);
+            Clipboard.SetContent(package);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+        Flash(button);
+    }
 
     /// <summary>Flash a check mark on a button whose content is a <see cref="FontIcon"/>.</summary>
     public static async void Flash(Button? button)

@@ -47,10 +47,10 @@ public class AuthKeyStoreTests
         new CredentialAuthKeyStore(secrets).LoadAll().ToDictionary(r => r.Id);
 
     // Public halves are derived, never stored: the fake mirrors the Rust core by
-    // accepting only the "ed25519-sec:" form and deriving a matching public key.
+    // accepting only the "mldsa87-sec:" form and deriving a matching public key.
     private static string? Derive(string secret) =>
-        secret.StartsWith("ed25519-sec:", StringComparison.Ordinal)
-            ? "ed25519-pub:" + secret["ed25519-sec:".Length..]
+        secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal)
+            ? "mldsa87-pub:" + secret["mldsa87-sec:".Length..]
             : null;
 
     private static AuthKeyStore StoreOver(FlakySecrets secrets) =>
@@ -62,12 +62,12 @@ public class AuthKeyStoreTests
         var storage = new FlakySecrets();
         var store = StoreOver(storage);
 
-        Assert.Null(store.Add("laptop", "  ed25519-sec:AAAA  ", out var added));
+        Assert.Null(store.Add("laptop", "  mldsa87-sec:AAAA  ", out var added));
         Assert.NotNull(added);
         Assert.Equal("laptop", added!.Name);
         // The secret is trimmed and the public half derived, not persisted.
-        Assert.Equal("ed25519-sec:AAAA", added.Secret);
-        Assert.Equal("ed25519-pub:AAAA", added.PublicKey);
+        Assert.Equal("mldsa87-sec:AAAA", added.Secret);
+        Assert.Equal("mldsa87-pub:AAAA", added.PublicKey);
         Assert.Equal(added.Secret, Assert.Single(Stored(storage)).Value.Secret);
         Assert.Same(added, store.Find(added.Id));
     }
@@ -76,10 +76,10 @@ public class AuthKeyStoreTests
     public void Add_RejectsBlankAndDuplicateNames()
     {
         var store = StoreOver(new FlakySecrets());
-        store.Add("laptop", "ed25519-sec:AAAA", out _);
+        store.Add("laptop", "mldsa87-sec:AAAA", out _);
 
-        Assert.NotNull(store.Add("", "ed25519-sec:BBBB", out _));
-        Assert.Contains("A key with this name", store.Add("Laptop", "ed25519-sec:BBBB", out _));
+        Assert.NotNull(store.Add("", "mldsa87-sec:BBBB", out _));
+        Assert.Contains("A key with this name", store.Add("Laptop", "mldsa87-sec:BBBB", out _));
         Assert.Single(store.Keys);
     }
 
@@ -97,9 +97,9 @@ public class AuthKeyStoreTests
     public void Add_RejectsTheSameKeypairTwice()
     {
         var store = StoreOver(new FlakySecrets());
-        store.Add("laptop", "ed25519-sec:AAAA", out _);
+        store.Add("laptop", "mldsa87-sec:AAAA", out _);
 
-        Assert.Contains("already holds this secret", store.Add("desktop", "ed25519-sec:AAAA", out _));
+        Assert.Contains("already holds this secret", store.Add("desktop", "mldsa87-sec:AAAA", out _));
         Assert.Single(store.Keys);
     }
 
@@ -109,7 +109,7 @@ public class AuthKeyStoreTests
         var storage = new FlakySecrets { FailOn = "write" };
         var store = StoreOver(storage);
 
-        Assert.Contains("CredWrite failed", store.Add("laptop", "ed25519-sec:AAAA", out var added));
+        Assert.Contains("CredWrite failed", store.Add("laptop", "mldsa87-sec:AAAA", out var added));
         Assert.Null(added);
         Assert.Empty(store.Keys);
         Assert.Empty(Stored(storage));
@@ -120,8 +120,8 @@ public class AuthKeyStoreTests
     {
         var storage = new FlakySecrets();
         var store = StoreOver(storage);
-        store.Add("laptop", "ed25519-sec:AAAA", out var key);
-        store.Add("desktop", "ed25519-sec:BBBB", out _);
+        store.Add("laptop", "mldsa87-sec:AAAA", out var key);
+        store.Add("desktop", "mldsa87-sec:BBBB", out _);
 
         Assert.NotNull(store.Rename(key!.Id, "  Desktop "));       // duplicate
         Assert.NotNull(store.Rename(key.Id, "   "));               // blank
@@ -130,7 +130,7 @@ public class AuthKeyStoreTests
         Assert.Equal("work laptop", store.Find(key.Id)!.Name);
         Assert.Equal("work laptop", Stored(storage)[key.Id].Name);
         // The secret rides along unchanged.
-        Assert.Equal("ed25519-sec:AAAA", Stored(storage)[key.Id].Secret);
+        Assert.Equal("mldsa87-sec:AAAA", Stored(storage)[key.Id].Secret);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class AuthKeyStoreTests
     {
         var storage = new FlakySecrets();
         var store = StoreOver(storage);
-        store.Add("laptop", "ed25519-sec:AAAA", out var key);
+        store.Add("laptop", "mldsa87-sec:AAAA", out var key);
 
         storage.FailOn = "write";
         Assert.Contains("CredWrite failed", store.Rename(key!.Id, "renamed"));
@@ -150,7 +150,7 @@ public class AuthKeyStoreTests
     {
         var storage = new FlakySecrets();
         var store = StoreOver(storage);
-        store.Add("laptop", "ed25519-sec:AAAA", out var key);
+        store.Add("laptop", "mldsa87-sec:AAAA", out var key);
 
         storage.FailOn = "delete";
         Assert.Contains("CredDelete failed", store.Delete(key!.Id));
@@ -168,9 +168,9 @@ public class AuthKeyStoreTests
     public void Keys_AreOrderedByNameAndStayOrderedThroughEdits()
     {
         var store = StoreOver(new FlakySecrets());
-        store.Add("zeta", "ed25519-sec:AAAA", out _);
-        store.Add("alpha", "ed25519-sec:BBBB", out var alpha);
-        store.Add("Mid", "ed25519-sec:CCCC", out _);
+        store.Add("zeta", "mldsa87-sec:AAAA", out _);
+        store.Add("alpha", "mldsa87-sec:BBBB", out var alpha);
+        store.Add("Mid", "mldsa87-sec:CCCC", out _);
 
         Assert.Equal(new[] { "alpha", "Mid", "zeta" }, store.Keys.Select(k => k.Name));
 
@@ -183,7 +183,7 @@ public class AuthKeyStoreTests
     {
         var storage = new FlakySecrets();
         var records = new CredentialAuthKeyStore(storage);
-        records.Save(new StoredAuthKey("a", "good", "ed25519-sec:AAAA"));
+        records.Save(new StoredAuthKey("a", "good", "mldsa87-sec:AAAA"));
         records.Save(new StoredAuthKey("b", "corrupt", "garbage"));
 
         var store = StoreOver(storage);
@@ -204,7 +204,7 @@ public class AuthKeyStoreTests
         Assert.Empty(store.Keys);
         // An empty list here is a partial view of the real one, so adding,
         // renaming or deleting against it would only make things worse.
-        Assert.Equal(store.LoadError, store.Add("laptop", "ed25519-sec:AAAA", out _));
+        Assert.Equal(store.LoadError, store.Add("laptop", "mldsa87-sec:AAAA", out _));
         Assert.Equal(store.LoadError, store.Rename("a", "laptop"));
         Assert.Equal(store.LoadError, store.Delete("a"));
         storage.FailOn = null;

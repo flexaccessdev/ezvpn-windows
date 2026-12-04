@@ -10,6 +10,7 @@ public class TunnelProfileTests
     {
         Name = "work",
         ServerNodeId = "abc123",
+        ServerFingerprint = TestKeys.Fingerprint,
         AuthKeyId = "key-1",
         RelayUrls = { "https://relay.example/" },
         RelayQuicAddrDiscovery = false,
@@ -29,6 +30,8 @@ public class TunnelProfileTests
         Assert.Equal(profile.Id, restored!.Id);
         Assert.Equal("work", restored.Name);
         Assert.Equal("abc123", restored.ServerNodeId);
+        Assert.Equal(TestKeys.Fingerprint, restored.ServerFingerprint);
+        Assert.True(restored.HasValidServerFingerprint);
         Assert.Equal("key-1", restored.AuthKeyId);
         Assert.Equal(profile.RelayUrls, restored.RelayUrls);
         Assert.False(restored.RelayQuicAddrDiscovery);
@@ -44,9 +47,11 @@ public class TunnelProfileTests
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(Sample()));
 
         Assert.Equal("key-1", doc.RootElement.GetProperty("authKeyId").GetString());
+        Assert.Equal(TestKeys.Fingerprint, doc.RootElement.GetProperty("serverFingerprint").GetString());
+        Assert.False(doc.RootElement.TryGetProperty("hasValidServerFingerprint", out _));
         // The key's secret lives in Credential Manager; only the id is on disk.
         Assert.DoesNotContain(
-            "ed25519", JsonSerializer.Serialize(Sample()), StringComparison.Ordinal);
+            "mldsa87", JsonSerializer.Serialize(Sample()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -54,8 +59,8 @@ public class TunnelProfileTests
     {
         var storage = new FakeRecordStore();
         var keys = new AuthKeyStore(storage, FakeDerive);
-        keys.Add("laptop", "ed25519-sec:AAAA", out var laptop);
-        keys.Add("desktop", "ed25519-sec:BBBB", out var desktop);
+        keys.Add("laptop", "mldsa87-sec:AAAA", out var laptop);
+        keys.Add("desktop", "mldsa87-sec:BBBB", out var desktop);
 
         var profile = Sample();
         profile.AuthKeyId = laptop!.Id;
@@ -77,8 +82,8 @@ public class TunnelProfileTests
 
     /// <summary>Stand-in for the FFI derivation, as in <c>AuthKeyStoreTests</c>.</summary>
     private static string? FakeDerive(string secret) =>
-        secret.StartsWith("ed25519-sec:", StringComparison.Ordinal)
-            ? "ed25519-pub:" + secret["ed25519-sec:".Length..]
+        secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal)
+            ? "mldsa87-pub:" + secret["mldsa87-sec:".Length..]
             : null;
 
     private sealed class FakeRecordStore : IAuthKeyRecordStore
@@ -106,6 +111,24 @@ public class TunnelProfileTests
 
         Assert.NotNull(profile);
         Assert.True(profile!.RelayQuicAddrDiscovery);
+    }
+
+    [Fact]
+    public void AProfileWithoutAFingerprintLoadsButCannotConnect()
+    {
+        // Loaded rather than dropped, so the editor can repair it; the app keeps
+        // it from connecting until then.
+        var json = """
+            {"id":"6b1c9d0e-0000-0000-0000-000000000000","name":"work",
+             "serverNodeId":"abc123","authKeyId":"key-1",
+             "relayUrls":[],"routes":[],"routes6":[],"autoReconnect":true}
+            """;
+
+        var profile = JsonSerializer.Deserialize<TunnelProfile>(json);
+
+        Assert.NotNull(profile);
+        Assert.Equal("", profile!.ServerFingerprint);
+        Assert.False(profile.HasValidServerFingerprint);
     }
 
     [Fact]

@@ -51,11 +51,20 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   `EzvpnConfig.Build` produces it. Keep them in sync.
 - `ClientStatus` mirrors the Rust `ClientStatus` (snake_case) from
   `../ezvpn/src/control.rs`.
-- The client authenticates with an **ed25519 keypair**, not a pre-shared token:
-  the config's `auth_key` is the client's `ed25519-sec:…` secret, and its public
-  half goes on the server's `authorized_keys` file. Keys are generated and parsed
-  only through the FFI (`ezvpn_generate_client_key` / `ezvpn_client_public_key`,
-  wrapped by `Core/Interop/AuthKey`) — never reimplement the key format in .NET.
+- Authentication is mutual, with **ML-DSA-87 keypairs**, not a pre-shared token:
+  the config's `auth_key` is the client's `mldsa87-sec:…` secret, and its public
+  half (`mldsa87-pub:…`, ~3.5 KB of text, so the FFI key buffers are 8 KiB and
+  the UI shows it on one trimmed line beside a copy button) goes on the server's
+  `authorized_keys` file. Keys are generated and parsed only through the FFI
+  (`ezvpn_generate_client_key` / `ezvpn_client_public_key`, wrapped by
+  `Core/Interop/AuthKey`) — never reimplement the key format in .NET.
+- Each profile pins the server key's fingerprint (`TunnelProfile.ServerFingerprint`,
+  `SHA384:` + 64 base64url chars, non-secret, in the profile JSON), passed as the
+  config's required `server_fingerprint`. `ServerKeyFingerprint.IsValid` is an
+  exact check of the core's format: the editor refuses to save without one, and
+  a saved profile lacking one (`TunnelViewModel.LacksServerFingerprint`) loads
+  but can't connect from any entry point (detail pane, tray, `ConnectAsync`, and
+  `EzvpnConfig.Build` throws) until it is edited.
 - Like the Apple and Android apps, the app keeps one shared list of **named**
   keys (`AuthKeyStore`) that profiles reference by id (`TunnelProfile.AuthKeyId`);
   saving a profile copies that key's secret into the profile's own credential,

@@ -265,7 +265,10 @@ public sealed class TunnelsManager : ObservableObject
     /// </summary>
     public async Task ConnectAsync(TunnelViewModel vm)
     {
-        if (_shuttingDown)
+        // The core refuses a profile without a valid server key fingerprint:
+        // never tear down a working tunnel to switch to one. Every entry point
+        // shows why from the same check (TunnelViewModel.LacksServerFingerprint).
+        if (_shuttingDown || vm.LacksServerFingerprint)
         {
             return;
         }

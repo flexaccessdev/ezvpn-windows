@@ -56,7 +56,7 @@ public sealed class AuthKeyStore
 
     /// <param name="storage">Where the records live.</param>
     /// <param name="derivePublicKey">
-    /// Derives <c>ed25519-pub:…</c> from a secret, or returns null when the
+    /// Derives <c>mldsa87-pub:…</c> from a secret, or returns null when the
     /// secret does not parse — normally <c>AuthKey.PublicKeyFor</c>. It is also
     /// the validator for a pasted secret, so the key format stays owned by the
     /// Rust core.
@@ -136,7 +136,7 @@ public sealed class AuthKeyStore
         var publicKey = _derivePublicKey(trimmedSecret);
         if (publicKey is null)
         {
-            return "Not a valid secret key (expected ed25519-sec:…).";
+            return "Not a valid secret key (expected mldsa87-sec:…).";
         }
 
         var duplicate = _keys.FirstOrDefault(k => k.PublicKey == publicKey);

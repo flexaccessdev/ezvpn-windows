@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace Ezvpn.App;
@@ -245,7 +244,8 @@ public sealed partial class MainWindow : Window
         _tray.MenuStateProvider = () => new TrayIcon.MenuState(
             _manager.Tunnels
                 .Select(vm => new TrayIcon.ProfileItem(
-                    vm.Name, ReferenceEquals(vm, _manager.Current), vm.StateText, vm))
+                    vm.Name, ReferenceEquals(vm, _manager.Current), vm.StateText, vm,
+                    BlockedReason: vm.ShowsMissingFingerprint ? "No server key fingerprint" : null))
                 .ToList(),
             _manager.Current is not null);
         _tray.Toggled += ToggleWindow;
@@ -556,21 +556,17 @@ public sealed partial class MainWindow : Window
 
     private void CopyNodeId_Click(object sender, RoutedEventArgs e)
     {
-        if (Selected is not { } vm)
+        if (Selected is { } vm)
         {
-            return;
+            CopyFeedback.CopyAndFlash(sender as Button, vm.ServerNodeId);
         }
-        try
+    }
+
+    private void CopyFingerprint_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is { LacksServerFingerprint: false } vm)
         {
-            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-            package.SetText(vm.ServerNodeId);
-            Clipboard.SetContent(package);
-            CopyFeedback.Flash(sender as Button);
-        }
-        catch (Exception)
-        {
-            // The clipboard can be held by another process; the id is selectable
-            // text, so the user can still copy it by hand.
+            CopyFeedback.CopyAndFlash(sender as Button, vm.Profile.ServerFingerprint.Trim());
         }
     }
 

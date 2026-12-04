@@ -43,6 +43,28 @@ public sealed class TunnelViewModel : ObservableObject
 
     public string ServerNodeId => Profile.ServerNodeId;
 
+    /// <summary>The pinned server key fingerprint, or a notice when there is none to show.</summary>
+    public string ServerFingerprintText => LacksServerFingerprint
+        ? "None"
+        : Profile.ServerFingerprint.Trim();
+
+    /// <summary>
+    /// The saved profile has no valid server key fingerprint, which the core
+    /// requires: it cannot connect until one is entered in the editor. Derived
+    /// from the profile, so it clears as soon as a corrected one is saved.
+    /// </summary>
+    public bool LacksServerFingerprint => !Profile.HasValidServerFingerprint;
+
+    /// <summary>
+    /// Whether Connect can be pressed: it is offered (<see cref="CanConnect"/>) and
+    /// the profile has what the core needs. A tunnel already running stays
+    /// stoppable either way.
+    /// </summary>
+    public bool ConnectEnabled => CanConnect && !LacksServerFingerprint;
+
+    /// <summary>Shown in the detail pane while <see cref="LacksServerFingerprint"/> keeps Connect off.</summary>
+    public bool ShowsMissingFingerprint => CanConnect && LacksServerFingerprint;
+
     /// <summary>
     /// The display name of the auth key this profile connects with, kept in sync
     /// by <see cref="TunnelsManager"/> (the profile itself only stores the key
@@ -138,6 +160,7 @@ public sealed class TunnelViewModel : ObservableObject
     /// </summary>
     public string StatusDetailText => State switch
     {
+        _ when ShowsMissingFingerprint => "Can't connect without the server key fingerprint.",
         ConnectionState.Connected when AssignedIp != "—" => $"Up {ConnectedSinceText} · {AssignedIp}",
         ConnectionState.Connected => $"Up {ConnectedSinceText}",
         ConnectionState.Connecting when IsReconnecting => ReconnectText,
@@ -155,7 +178,7 @@ public sealed class TunnelViewModel : ObservableObject
     public string ListStatusText =>
         State == ConnectionState.Connected && _status?.AssignedIp is { Length: > 0 } ip
             ? $"Connected · {ip}"
-            : StateText;
+            : ShowsMissingFingerprint ? "No server key fingerprint" : StateText;
 
     /// <summary>"Cancel" while still connecting (nothing is up yet), else "Disconnect".</summary>
     public string DisconnectButtonText => State == ConnectionState.Connecting ? "Cancel" : "Disconnect";
