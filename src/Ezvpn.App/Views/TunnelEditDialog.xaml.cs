@@ -31,6 +31,12 @@ public sealed partial class TunnelEditDialog : ContentDialog
     /// </summary>
     public bool PreselectSingleKey { get; set; }
 
+    /// <summary>
+    /// Checked when Save is pressed: a reason the form can't be saved right now
+    /// (shown in the editor, which stays open), or null. Set for an edit.
+    /// </summary>
+    public Func<string?>? SaveBlocker { get; set; }
+
     /// <summary>Names to reject as duplicates (exclude the profile being edited).</summary>
     public void SetExistingNames(IEnumerable<string> names) => _existingNames = names.ToArray();
 
@@ -207,7 +213,12 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
-            CopyFeedback.CopyAndFlash(sender as Button, key.PublicKey);
+            // The key line is trimmed and not selectable, so a failed copy has to
+            // say so: there is no other way to get the key from here.
+            if (CopyFeedback.CopyAndFlash(sender as Button, key.PublicKey) is { } copyError)
+            {
+                ShowError("Couldn't copy the public key", $"Another app may be using the clipboard. Try again. ({copyError})");
+            }
         }
     }
 
@@ -264,20 +275,26 @@ public sealed partial class TunnelEditDialog : ContentDialog
     private void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         var (error, field) = Validate();
+        error ??= SaveBlocker?.Invoke();
         if (error is not null)
         {
-            ErrorBar.Message = error;
-            ErrorBar.IsOpen = true;
             args.Cancel = true;
-            // The form scrolls; make sure the message is on screen, then put the
-            // cursor where the fix goes.
-            FormScroller.ChangeView(null, 0, null);
+            ShowError("Can't save yet", error);
             if (field == RelayBox)
             {
                 AdvancedExpander.IsExpanded = true;
             }
             field?.Focus(FocusState.Programmatic);
         }
+    }
+
+    /// <summary>Show <paramref name="message"/> at the top of the form, scrolled into view.</summary>
+    private void ShowError(string title, string message)
+    {
+        ErrorBar.Title = title;
+        ErrorBar.Message = message;
+        ErrorBar.IsOpen = true;
+        FormScroller.ChangeView(null, 0, null);
     }
 
     /// <summary>The first problem with the form, and the field to fix it in.</summary>

@@ -443,6 +443,11 @@ public sealed partial class MainWindow : Window
         dialog.SetExistingNames(_manager.Tunnels.Where(t => t != vm).Select(t => t.Name));
         dialog.SetKeys(_manager.AuthKeys.Keys);
         dialog.LoadFrom(vm.Profile, _manager.LoadRelayToken(vm));
+        // The tray can still connect this profile while the editor is open; the
+        // running tunnel would keep the old settings, so Save waits for it to stop.
+        dialog.SaveBlocker = () => vm.CanConnect
+            ? null
+            : "This profile connected while you were editing it. Disconnect it, then save.";
 
         if (await ShowEditDialogAsync(dialog) == ContentDialogResult.Primary)
         {
@@ -558,7 +563,8 @@ public sealed partial class MainWindow : Window
     {
         if (Selected is { } vm)
         {
-            CopyFeedback.CopyAndFlash(sender as Button, vm.ServerNodeId);
+            // A failed copy is not reported: the id is selectable text on screen.
+            _ = CopyFeedback.CopyAndFlash(sender as Button, vm.ServerNodeId);
         }
     }
 
@@ -566,7 +572,8 @@ public sealed partial class MainWindow : Window
     {
         if (Selected is { LacksServerFingerprint: false } vm)
         {
-            CopyFeedback.CopyAndFlash(sender as Button, vm.Profile.ServerFingerprint.Trim());
+            // Selectable on screen too, like the node id.
+            _ = CopyFeedback.CopyAndFlash(sender as Button, vm.Profile.ServerFingerprint.Trim());
         }
     }
 

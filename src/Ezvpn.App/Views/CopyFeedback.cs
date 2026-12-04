@@ -13,12 +13,12 @@ internal static class CopyFeedback
     private static readonly TimeSpan Duration = TimeSpan.FromSeconds(1.5);
 
     /// <summary>
-    /// Copy <paramref name="text"/> and flash <paramref name="button"/>. For
-    /// values that are not secret and are shown on screen: when another process
-    /// holds the clipboard, nothing flashes and the user copies the shown text
-    /// by hand.
+    /// Copy <paramref name="text"/> and flash <paramref name="button"/>, for
+    /// values that are not secret. Returns null, or why the copy failed (another
+    /// process can hold the clipboard): nothing flashes then, and a caller whose
+    /// value is not selectable on screen should show the reason.
     /// </summary>
-    public static void CopyAndFlash(Button? button, string text)
+    public static string? CopyAndFlash(Button? button, string text)
     {
         try
         {
@@ -26,11 +26,14 @@ internal static class CopyFeedback
             package.SetText(text);
             Clipboard.SetContent(package);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return;
+            // A clipboard failure can carry an empty message; the HRESULT still
+            // names it (0x800401D0 is CLIPBRD_E_CANT_OPEN).
+            return string.IsNullOrWhiteSpace(ex.Message) ? $"error 0x{ex.HResult:X8}" : ex.Message;
         }
         Flash(button);
+        return null;
     }
 
     /// <summary>Flash a check mark on a button whose content is a <see cref="FontIcon"/>.</summary>
