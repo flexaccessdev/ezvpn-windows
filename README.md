@@ -6,6 +6,11 @@ IP-over-QUIC VPN. This is the Windows sibling of
 that drives the `ezvpn` Rust core through its C FFI (`ezvpn.dll`), P/Invoked
 from .NET.
 
+Connections are post-quantum resistant, as with every ezvpn client: an
+ML-KEM-1024 key exchange protects the traffic end to end, and the app and the
+server authenticate each other with ML-DSA-87 keys
+([what post-quantum covers](https://flexaccess.dev/post-quantum)).
+
 The app is distributed as an unsigned MSI for x64 Windows; ARM64 packaging is
 currently out of scope.
 
