@@ -7,8 +7,13 @@
     <LangVersion>latest</LangVersion>
     <!-- Required by the LibraryImport source generator. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Pure, testable model + config + P/Invoke declarations. No WinUI. The
-         DllImport'd ezvpn.dll only loads at runtime on Windows. -->
+    <!-- Pure, testable model + config + P/Invoke declarations, and both ends of
+         the app/service pipe protocol (Ipc\). No WinUI. The DllImport'd ezvpn.dll
+         only loads at runtime on Windows. -->
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ezvpn.Core.Tests" />
+  </ItemGroup>
 
 </Project>

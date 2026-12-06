@@ -26,16 +26,20 @@
     <DefineConstants>PublishDir=$(PublishDir);ProductVersion=$(ProductVersion);DisplayVersion=$(DisplayVersion)</DefineConstants>
   </PropertyGroup>
 
-  <!-- WixUI dialog set (the install wizard) lives in the UI extension. -->
+  <!-- WixUI dialog set (the install wizard) lives in the UI extension; the
+       service's restart-on-failure settings (util:ServiceConfig) in Util. -->
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
   </ItemGroup>
 
   <!-- Fail the packaging build up front (before the Files harvest in Product.wxs)
-       if either native DLL is absent from the publish output. Without this the MSI
-       would happily ship without ezvpn.dll / wintun.dll and the installed app
-       would fail to start. -->
+       if either native DLL or the tunnel service is absent from the publish
+       output. Without this the MSI would happily ship without ezvpn.dll /
+       wintun.dll and the installed app would fail to start. -->
   <Target Name="ValidateNativeDlls" BeforeTargets="Build">
+    <Error Condition="!Exists('$(PublishDir)\Ezvpn.Service.exe')"
+           Text="Ezvpn.Service.exe is missing from the publish output ($(PublishDir)). Publish the app first (Ezvpn.App references the service project, so its publish carries it) before building the MSI." />
     <Error Condition="!Exists('$(PublishDir)\ezvpn.dll')"
            Text="ezvpn.dll is missing from the publish output ($(PublishDir)). Publish the app first (native.targets stages the DLL) before building the MSI." />
     <Error Condition="!Exists('$(PublishDir)\wintun.dll')"

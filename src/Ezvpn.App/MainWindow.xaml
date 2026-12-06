@@ -16,9 +16,28 @@
             <ColumnDefinition Width="280" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- The tunnel runs in a background service (Ezvpn.Service.exe), which
+             the MSI installs. When it doesn't answer — a copy run without the
+             MSI, or a service someone stopped — nothing can connect: say so
+             here, with the one elevated step that fixes it. Collapsed while
+             closed, like the detail pane's info bars. -->
+        <InfoBar Grid.Row="0" Grid.ColumnSpan="2" Margin="12,12,12,0"
+                 IsOpen="{Binding HasServiceProblem}" Severity="Warning" IsClosable="False"
+                 Visibility="{Binding HasServiceProblem, Converter={StaticResource BoolToVisibility}}"
+                 Title="{Binding ServiceProblem}"
+                 Message="ezvpn connects through its background service. Setting it up takes administrator approval, once.">
+            <InfoBar.ActionButton>
+                <Button Content="Set up service" Click="SetUpService_Click" />
+            </InfoBar.ActionButton>
+        </InfoBar>
 
         <!-- Left: profile list + actions -->
-        <Grid Grid.Column="0">
+        <Grid Grid.Row="1" Grid.Column="0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -81,7 +100,7 @@
         </Grid>
 
         <!-- Right: a raised content layer holding the empty state or the detail -->
-        <Border Grid.Column="1"
+        <Border Grid.Row="1" Grid.Column="1"
                 Background="{ThemeResource LayerFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1,1,0,0" CornerRadius="8,0,0,0">

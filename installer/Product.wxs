@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
   <!--
     Per-machine MSI for the ezvpn Windows GUI. Bundles the self-contained
-    WinUI 3 app (published into $(var.PublishDir)) together with the native
-    ezvpn.dll and wintun.dll that were staged there. Unsigned by design
-    (development-signed personal use, matching the Apple app).
+    WinUI 3 app (published into $(var.PublishDir)) together with the tunnel
+    service (Ezvpn.Service.exe, published there with it) and the native
+    ezvpn.dll and wintun.dll that were staged there, and registers the service.
+    Installing is the one step that needs an administrator: the app itself
+    then runs unelevated. Unsigned by design (development-signed personal use,
+    matching the Apple app).
   -->
   <Package
       Name="ezvpn"
@@ -38,10 +42,46 @@
 
     <Feature Id="Main" Title="ezvpn" Level="1">
       <!-- Auto-harvest the whole publish output (app + WindowsAppRuntime +
-           ezvpn.dll + wintun.dll) into INSTALLFOLDER. -->
-      <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**" />
+           ezvpn.dll + wintun.dll) into INSTALLFOLDER, except the service's
+           executable: a service is registered from the component whose key
+           path is its executable, so that one is authored by hand below. -->
+      <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**">
+        <Exclude Files="$(var.PublishDir)\Ezvpn.Service.exe" />
+      </Files>
+      <ComponentRef Id="TunnelService" />
       <ComponentGroupRef Id="ShortcutComponents" />
     </Feature>
+
+    <!-- The tunnel service: LocalSystem, started at boot and right after the
+         install, stopped before its files are replaced or removed. It runs the
+         tunnel for the unelevated app, which reaches it over a named pipe.
+         The name is ServicePipe.ServiceName in Ezvpn.Core; `Ezvpn.Service.exe
+         install` registers the same service for a copy this MSI didn't install. -->
+    <Component Id="TunnelService" Directory="INSTALLFOLDER" Guid="c1d6a7e4-5b0f-4c59-9d3e-7f2a8b6c4e91">
+      <File Id="TunnelServiceExe" Source="$(var.PublishDir)\Ezvpn.Service.exe" KeyPath="yes" />
+      <ServiceInstall Id="TunnelServiceInstall"
+                      Name="EzvpnService"
+                      DisplayName="ezvpn tunnel service"
+                      Description="Runs the VPN tunnel for the ezvpn app: creates the network adapter and the routes when the app connects."
+                      Type="ownProcess"
+                      Start="auto"
+                      ErrorControl="normal"
+                      Account="LocalSystem">
+        <!-- Restart after a crash (the core aborts the process on a panic), so
+             the next Connect finds the service again. -->
+        <util:ServiceConfig FirstFailureActionType="restart"
+                            SecondFailureActionType="restart"
+                            ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="5"
+                            ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="TunnelServiceControl"
+                      Name="EzvpnService"
+                      Start="install"
+                      Stop="both"
+                      Remove="uninstall"
+                      Wait="yes" />
+    </Component>
 
     <!-- Start-menu shortcut. -->
     <ComponentGroup Id="ShortcutComponents">

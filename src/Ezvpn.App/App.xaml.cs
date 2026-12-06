@@ -34,14 +34,11 @@ public partial class App : Application
         try
         {
             // Fail fast if the native DLLs aren't beside the app: without ezvpn.dll
-            // the process would crash on the first P/Invoke with no window; without
-            // wintun.dll the window would open but Connect would fail later.
+            // the process would crash on the first P/Invoke with no window (the
+            // app generates and reads auth keys through it); without wintun.dll
+            // the tunnel service, which runs from this same directory, could not
+            // create the adapter and Connect would fail later.
             EzvpnSession.EnsureNativeDependencies();
-
-            // Route the Rust core's logs to stderr (honors RUST_LOG), which
-            // AppLog has just pointed at %ProgramData%\ezvpn\ezvpn.log.
-            AppLog.Start();
-            EzvpnSession.InitLogging();
 
             // EZVPN_KEYCHAIN=mock: secrets in memory, profiles in their own
             // directory, before anything reads either. Any other value is
@@ -85,18 +82,17 @@ public partial class App : Application
         Exit();
     }
 
-    /// <summary>Best-effort append to %ProgramData%\ezvpn\startup-error.log.</summary>
+    /// <summary>
+    /// Best-effort append to <c>%LOCALAPPDATA%\ezvpn\startup-error.log</c>. (The
+    /// tunnel's own log is the service's, <c>%ProgramData%\ezvpn\ezvpn.log</c>.)
+    /// </summary>
     private static void TryLog(string caption, string detail)
     {
-        AppLog.Write("app", $"{caption}: {detail}");
         try
         {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "ezvpn");
-            Directory.CreateDirectory(dir);
+            Directory.CreateDirectory(AppPaths.DataDirectory);
             File.AppendAllText(
-                Path.Combine(dir, "startup-error.log"),
+                Path.Combine(AppPaths.DataDirectory, "startup-error.log"),
                 $"[{DateTimeOffset.Now:o}] {caption}{Environment.NewLine}{detail}{Environment.NewLine}{Environment.NewLine}");
         }
         catch

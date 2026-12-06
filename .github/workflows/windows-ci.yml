@@ -68,6 +68,10 @@ jobs:
           dotnet publish src/Ezvpn.App/Ezvpn.App.csproj -c Release -r win-x64 --self-contained -o publish
           if (-not (Test-Path publish/ezvpn.dll)) { throw "ezvpn.dll missing from publish" }
           if (-not (Test-Path publish/wintun.dll)) { throw "wintun.dll missing from publish" }
+          # The tunnel service ships in the app's directory (Ezvpn.App references its project).
+          foreach ($file in 'Ezvpn.Service.exe', 'Ezvpn.Service.dll', 'Ezvpn.Service.runtimeconfig.json') {
+            if (-not (Test-Path "publish/$file")) { throw "$file missing from publish" }
+          }
 
       # Must stay in step with release.yml, or CI stops building what users
       # actually download. ProductVersion is left at the project default here —

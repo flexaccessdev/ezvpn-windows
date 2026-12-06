@@ -60,10 +60,13 @@ Invoke-Step 'Test' @('test', 'tests\Ezvpn.Core.Tests\Ezvpn.Core.Tests.csproj', '
 Invoke-Step 'Publish app (self-contained)' `
     @('publish', 'src\Ezvpn.App\Ezvpn.App.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', '-o', 'publish')
 
-foreach ($dll in 'ezvpn.dll', 'wintun.dll') {
-    if (-not (Test-Path (Join-Path $Root "publish\$dll"))) {
+# The tunnel service ships in the app's directory: Ezvpn.App references its
+# project, and the executable is useless without its .dll and runtime config.
+foreach ($file in 'ezvpn.dll', 'wintun.dll',
+                  'Ezvpn.Service.exe', 'Ezvpn.Service.dll', 'Ezvpn.Service.runtimeconfig.json') {
+    if (-not (Test-Path (Join-Path $Root "publish\$file"))) {
         Write-Host ''
-        Write-Host "FAILED: $dll missing from publish"
+        Write-Host "FAILED: $file missing from publish"
         exit 1
     }
 }

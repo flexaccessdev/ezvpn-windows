@@ -19,6 +19,8 @@ currently out of scope.
 Download the unsigned x64 `ezvpn.msi` from the
 [latest release](https://github.com/flexaccessdev/ezvpn-windows/releases/latest)
 and run it (SmartScreen: *More info* → *Run anyway*); it bundles `wintun.dll`.
+Installing asks for administrator approval once, to register the tunnel
+service. After that the app starts like any other, with no UAC prompt.
 See [the user guide](https://flexaccess.dev/ezvpn/windows#install).
 
 ## How it works
@@ -27,33 +29,81 @@ The app reuses the Rust core for the VPN protocol and its
 [iroh](https://github.com/n0-computer/iroh) transport instead of reimplementing
 them in managed code. Unlike the Apple app (whose Network Extension is handed a
 `utun` fd), the Windows FFI wraps the desktop `VpnClient`, which creates the
-**wintun** adapter and installs routes itself. So:
+**wintun** adapter and installs routes itself, and that takes Administrator.
 
-- The whole GUI runs **elevated** (the app manifest requests Administrator; a UAC
-  prompt appears at launch). There is no separate service and no IPC — the tunnel
-  runs in-process.
+The app is split the way the mainstream Windows VPN clients are (Tailscale,
+OpenVPN, Mullvad, WireGuard): a small **service** holds the privilege, and the
+GUI runs as the user who started it.
+
+- **`Ezvpn.Service.exe`** is a Windows service (`EzvpnService`, LocalSystem,
+  started at boot). It hosts `ezvpn.dll` and runs the tunnel. The MSI registers
+  it; nothing else in the product is elevated.
+- **`Ezvpn.App.exe`** is the WinUI 3 app, unelevated (`asInvoker`). It keeps the
+  profiles and the keys, and asks the service to start and stop a tunnel over a
+  named pipe (`\\.\pipe\ProtectedPrefix\Administrators\ezvpn\service`).
 - `wintun.dll` (from [wintun.net](https://www.wintun.net/)) must sit next to
-  `ezvpn.dll`. The MSI bundles both.
+  `ezvpn.dll`. The MSI bundles both, in the one directory the two executables
+  share.
 
 ```
-Ezvpn.App (WinUI 3, elevated)
-  profiles ──▶ ezvpn_start(json, on_event) ──▶ ezvpn.dll ──▶ iroh + wintun + routes
-  events   ◀── on_event(CONNECTED | RECONNECTING | ENDED)
-  poll     ──▶ ezvpn_status()   (uptime, retry countdown)
-  on demand──▶ ezvpn_conn_path()   ("Connection path…")
-  stop     ──▶ ezvpn_stop()
+Ezvpn.App (WinUI 3, as the user)          Ezvpn.Service (LocalSystem)
+  profiles + keys ── start(config) ──▶      ezvpn_start(json, on_event) ──▶ ezvpn.dll ──▶ iroh + wintun + routes
+  state changes   ◀── events ──────────     on_event(CONNECTED | RECONNECTING | ENDED)
+  poll (1 s)      ── status ───────────▶    ezvpn_status()      (uptime, retry countdown)
+  on demand       ── conn_path ────────▶    ezvpn_conn_path()   ("Connection path…")
+  disconnect/quit ── stop / pipe closes ▶   ezvpn_stop()
 ```
 
 See `docs/Windows-App.md` in the `ezvpn` repo for the FFI contract.
+
+### What the service will do, and for whom
+
+- **Who can connect.** Any user signed in at the PC or over Remote Desktop,
+  administrator or not: the pipe grants interactive users read and write, and
+  nothing over the network. Like Windows' own VPN settings, connecting a VPN is
+  not an administrator's task. A user can therefore route this PC's traffic
+  through a server of their choosing; what they cannot do is make the service
+  run a program or write a file, because the config it accepts (the
+  `ezvpn_start` JSON) has no such field.
+- **Whose tunnel it is.** A connection to the service carries one tunnel, and
+  the service stops the tunnel when that connection closes. So the tunnel
+  lasts exactly as long as the app that started it: Quit disconnects, and so
+  do a crash, a sign-out, or stopping the service. One tunnel runs at a time;
+  a second session is told the first has it.
+- **Secrets.** They stay in the user's Credential Manager. The app sends the
+  profile's key to the service when it connects, and the service keeps it only
+  in memory.
+- **The pipe's name** is under `ProtectedPrefix\Administrators`, where Windows
+  lets only administrators and services create a pipe, so an unprivileged
+  program cannot pose as the service to collect keys.
+
+### A copy the MSI didn't install
+
+The publish output is a complete, portable copy, and a development build is
+the same thing. Its service is not registered, so the app shows *The ezvpn
+service isn't running* with a **Set up service** button: that runs
+`Ezvpn.Service.exe install` elevated (one UAC prompt, once), which registers
+the service from where the copy is and starts it. From a terminal:
+
+```powershell
+# In an administrator terminal, in the app's directory
+.\Ezvpn.Service.exe install      # register EzvpnService here and start it
+.\Ezvpn.Service.exe uninstall    # stop and remove it
+.\Ezvpn.Service.exe run          # or serve from this console, without registering
+```
+
+The service runs as LocalSystem from that directory, so keep a portable copy
+where only administrators can change files.
 
 ## Layout
 
 | Project | What |
 |---|---|
-| `src/Ezvpn.Core` | Pure model + config JSON builder + validation + status DTOs + the `ezvpn.dll` P/Invoke wrapper (`EzvpnSession`). No WinUI; unit-tested. |
-| `src/Ezvpn.App` | The WinUI 3 app: profile list/detail/edit, the auth-key manager, connect/disconnect, live status polling. Stores profiles under `%ProgramData%\ezvpn\profiles` and every secret in Windows Credential Manager. |
+| `src/Ezvpn.Core` | Pure model + config JSON builder + validation + status DTOs + the `ezvpn.dll` P/Invoke wrapper (`EzvpnSession`) + both ends of the app/service pipe protocol (`Ipc\`). No WinUI; unit-tested. |
+| `src/Ezvpn.App` | The WinUI 3 app, unelevated: profile list/detail/edit, the auth-key manager, connect/disconnect through the service, live status polling. Stores profiles under `%LOCALAPPDATA%\ezvpn\profiles` and every secret in Windows Credential Manager. |
+| `src/Ezvpn.Service` | The tunnel service (`Ezvpn.Service.exe`, LocalSystem): hosts `ezvpn.dll`, serves the app over the named pipe, writes the log. `Ezvpn.App` references it, so it is built and published into the app's directory. |
 | `tests/Ezvpn.Core.Tests` | xUnit tests for the pure logic. |
-| `installer/` | WiX v5 MSI that bundles the published app + `ezvpn.dll` + `wintun.dll`. |
+| `installer/` | WiX v5 MSI that bundles the published app + service + `ezvpn.dll` + `wintun.dll`, and registers the service. |
 
 ## Build & run (local)
 
@@ -64,7 +114,8 @@ runtime), but it **refuses to start** unless both `ezvpn.dll` and `wintun.dll` a
 in the build output beside the exe. On launch it checks for them and, if either
 is missing, shows an *"ezvpn cannot start"* dialog naming what's absent and where
 it looked, then exits — rather than crashing with no window (missing `ezvpn.dll`)
-or failing only later at connect time (missing `wintun.dll`).
+or failing only later at connect time (missing `wintun.dll`). The service makes
+the same check when it starts, and logs what is missing.
 
 ### 1. Native DLLs — fetched automatically
 
@@ -111,34 +162,31 @@ dotnet build ezvpn-windows.slnx        # fetches native DLLs; honors EZVPN_LOCAL
 dotnet test tests/Ezvpn.Core.Tests/Ezvpn.Core.Tests.csproj
 ```
 
-### 3. Run (elevated — this is the part that trips people up)
+### 3. Run
 
-The app manifest requests Administrator, so it can only start **with UAC
-elevation**. That has one important consequence:
-
-> ⚠️ **`dotnet run` does _not_ work from a normal terminal.** It launches the exe
-> with `CreateProcess`, which cannot elevate — Windows blocks the launch and you
-> see *nothing* (no window, no UAC prompt, no error).
-
-Use one of these instead:
+The app is an ordinary unelevated program:
 
 ```powershell
-# A. Launch the built exe so Windows shows the UAC prompt (or just double-click it
-#    in Explorer). Works from any terminal.
-Start-Process src\Ezvpn.App\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Ezvpn.App.exe
-
-# B. Or run `dotnet run` from an ALREADY-elevated terminal (open Windows Terminal /
-#    PowerShell "as Administrator"). The child inherits elevation, so it starts.
 dotnet run --project src/Ezvpn.App
 ```
 
 Note it's a GUI app: output goes to a window, never to the terminal.
 
+The build puts `Ezvpn.Service.exe` beside `Ezvpn.App.exe`, but nothing has
+registered it, so the first run shows **Set up service**
+([above](#a-copy-the-msi-didnt-install)): press it and accept the UAC prompt.
+That is once per machine, not once per build: the service keeps pointing at
+that output directory, and a rebuild has to replace its files, so stop it
+first (`sc stop EzvpnService` in an administrator terminal, then **Set up
+service** again), or iterate on the service with `Ezvpn.Service.exe run` in an
+administrator terminal instead of registering it. An installed MSI's service
+is the same `EzvpnService`: **Set up service** from a development build
+repoints it at the build, and reinstalling the MSI points it back.
+
 ### Mock keychain for end-to-end tests
 
 Set `EZVPN_KEYCHAIN=mock` for an end-to-end or QA run that must not touch this
-machine's Credential Manager entries or saved profiles. Start the app from an
-**already-elevated** terminal so it inherits the variable:
+machine's Credential Manager entries or saved profiles:
 
 ```powershell
 $env:EZVPN_KEYCHAIN = "mock"
@@ -148,17 +196,20 @@ $env:EZVPN_KEYCHAIN = "mock"
 - Every secret (named auth keys, each profile's auth key and relay token) lives
   in memory and is gone when the app quits. The window title says
   *ezvpn (mock keychain)*.
-- Profiles go to `%ProgramData%\ezvpn\mock-profiles\`, emptied at every start
+- Profiles go to `%LOCALAPPDATA%\ezvpn\mock-profiles\`, emptied at every start
   (the last mock run's secrets are gone, so its profiles could never connect).
   The real `profiles\` directory is never read or written.
 - The variable takes `mock` or nothing: any other value is refused at launch
   rather than read as Credential Manager.
+- It is the app's setting only. A mock run still connects through the real
+  service.
 
 ## Installer (MSI)
 
 ```powershell
 dotnet publish src/Ezvpn.App/Ezvpn.App.csproj -c Release -r win-x64 --self-contained -o publish
-# native.targets stages ezvpn.dll + wintun.dll into publish\ automatically
+# native.targets stages ezvpn.dll + wintun.dll into publish\ automatically, and
+# the publish carries Ezvpn.Service.exe (Ezvpn.App references the service project)
 dotnet build installer/Ezvpn.Installer.wixproj -c Release -p:PublishDir="$(Resolve-Path publish)" -p:ProductVersion=0.1.0.0
 # -> installer/bin/Release/ezvpn.msi
 ```
@@ -176,8 +227,8 @@ Change which DLL ships by re-pinning with `scripts\bump-dll.ps1`.
 
 `.github/workflows/windows-ci.yml` runs on every push to `main`, every PR, and
 on demand: build the solution, run the Core tests, publish the self-contained
-app (the step where the native DLLs become *required*, so a bad pin fails here),
-and build the MSI. It never releases anything — that stays with `release.yml`.
+app (the step where the native DLLs become *required*, so a bad pin fails here;
+it also checks the service landed beside the app), and build the MSI. It never releases anything — that stays with `release.yml`.
 
 Two other workflows are `workflow_dispatch`-only: `release.yml` above, and
 `verify-ezvpn-commit.yml`, which builds `ezvpn.dll` from an arbitrary `ezvpn`
@@ -241,13 +292,19 @@ server's `authorized_keys` file.
 
 ## Logs
 
-The app logs to `%ProgramData%\ezvpn\ezvpn.log`, with the previous run kept as
-`ezvpn.log.1`: the Rust core's log, filtered by `RUST_LOG` (default
-`info,iroh=warn,tracing=warn`), and the app's own timings for each connect
+The service logs to `%ProgramData%\ezvpn\ezvpn.log`, with the previous run kept
+as `ezvpn.log.1`: the Rust core's log, filtered by `RUST_LOG` (default
+`info,iroh=warn,tracing=warn`), and the service's own timings for each connect
 (when `ezvpn_start` returned, when each event arrived) and disconnect. Every
 line is stamped to the millisecond when it is logged, so the gaps between them
 show where a slow connect spends its time. A connect names the profile, its
-relay count and routes; secrets never appear in it.
+relay count and routes; secrets never appear in it. The directory is the
+service's to write (SYSTEM and Administrators); every user can read it.
+`RUST_LOG` is read by the service, so set it machine-wide and restart
+`EzvpnService` to change it.
+
+An app that fails to start writes why to
+`%LOCALAPPDATA%\ezvpn\startup-error.log`.
 
 ## License
 

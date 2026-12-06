@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The tunnel service: a small console executable that runs as a Windows
+       service under LocalSystem, hosts ezvpn.dll (the tunnel, the wintun adapter,
+       the routes) and serves the unelevated app over a named pipe. It ships in
+       the app's directory: Ezvpn.App references this project, so its build and
+       publish output carry Ezvpn.Service.exe beside Ezvpn.App.exe, sharing the
+       self-contained runtime and the native DLLs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Ezvpn.Service</RootNamespace>
+    <!-- The app's version: the two are one product and ship together. -->
+    <Version Condition="'$(Version)' == ''">$(EzvpnAppVersion)</Version>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <!-- Same default as Ezvpn.App, so a RID-less solution build gives both
+         executables the same runtime identifier. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- Required by the LibraryImport source generator (ServiceLog). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ServiceBase / ServiceController: not part of the shared framework. -->
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ezvpn.Core\Ezvpn.Core.csproj" />
+  </ItemGroup>
+
+</Project>

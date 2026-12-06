@@ -182,9 +182,13 @@ Worth knowing before trusting a green run:
   preinstalled toolbox. This VM has the .NET SDK, plus rustup and MSVC left by
   wrustic, and nothing else — a build step that quietly depends on some other
   preinstalled tool would pass on GitHub and fail here.
-- **It runs as Administrator.** The app itself is elevation-dependent, so
-  anything that ever grows a privilege check sees something different here than
-  on the runner.
-- **Nothing here launches the app.** Both this and GitHub CI stop at publish or the MSI:
-  there is no wintun adapter, no iroh server and no interactive desktop
-  session, so connecting a tunnel is still a manual test on a real machine.
+- **It runs as Administrator**, over an ssh (network) logon. The app is
+  unelevated and its service runs as LocalSystem, so anything that depends on
+  who is asking — the service pipe grants *interactive* users, not network
+  logons — sees something different here than on a desktop: this session gets
+  in as an administrator, not as a user.
+- **Nothing here launches the app or registers the service.** Both this and
+  GitHub CI stop at publish or the MSI: there is no wintun adapter, no iroh
+  server and no interactive desktop session, so connecting a tunnel is still a
+  manual test on a real machine. The Core tests do run the app/service pipe
+  protocol over real named pipes, with a fake in place of `ezvpn.dll`.

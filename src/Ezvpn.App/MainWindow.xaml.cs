@@ -64,6 +64,9 @@ public sealed partial class MainWindow : Window
         }
         UpdateEmptyState();
         AddShortcuts();
+        // Find out now whether the tunnel service answers, so a missing one is
+        // on screen before the first Connect fails on it.
+        _ = _manager.CheckServiceAsync();
 
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "ezvpn.ico");
         var grayIconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "ezvpn-gray.ico");
@@ -78,7 +81,9 @@ public sealed partial class MainWindow : Window
         }
 
         // Closing the window hides to the tray instead of quitting; the tunnel
-        // keeps running. Quit (tray menu) is the only path that exits. Because the
+        // keeps running. Quit (tray menu) is the only path that exits, and it
+        // disconnects: the service runs a tunnel only for as long as the app
+        // that started it is there. Because the
         // window is hidden and not destroyed, this MainWindow instance stays alive
         // while in the tray — its poll timer keeps ticking and its PropertyChanged
         // subscriptions keep firing, so the tray icon's connection state (see
@@ -102,12 +107,11 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            // Every close waits for Quit's shutdown (see Closing above). An exit
+            // that doesn't still leaves no tunnel behind: the service stops it
+            // when the app's connection goes.
             _tray?.Dispose();
             _tray = null;
-            // Last resort, for a close that did not wait for Quit's shutdown.
-            // Every close does (see Closing above), so after Quit both are no-ops.
-            _manager.ShutdownSync();
-            AppLog.Stop();
         };
     }
 
@@ -335,6 +339,51 @@ public sealed partial class MainWindow : Window
         AppWindow.Show();
         Activate();
         SetForegroundWindow(_hwnd);
+        // The service may have been set up, or stopped, while the window was away.
+        _ = _manager.CheckServiceAsync();
+    }
+
+    // --- Tunnel service -------------------------------------------------------
+
+    /// <summary>
+    /// Install and start the tunnel service from the copy beside the app:
+    /// Windows asks for administrator approval, once. The info bar closes when
+    /// the service answers; a failure is shown with what to do about it.
+    /// </summary>
+    private async void SetUpService_Click(object sender, RoutedEventArgs e)
+    {
+        var button = sender as Button;
+        if (button is not null)
+        {
+            button.IsEnabled = false;
+        }
+        try
+        {
+            var failure = await _manager.SetUpServiceAsync();
+            if (failure is not null && !IsPopupOpen)
+            {
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = Content.XamlRoot,
+                    Title = "Couldn't set up the service",
+                    Content = new TextBlock
+                    {
+                        Text = failure,
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                    },
+                    CloseButtonText = "Close",
+                };
+                await dialog.ShowAsync();
+            }
+        }
+        finally
+        {
+            if (button is not null)
+            {
+                button.IsEnabled = true;
+            }
+        }
     }
 
     private async void Quit()
@@ -347,12 +396,10 @@ public sealed partial class MainWindow : Window
         _isExiting = true;
         _tray?.Dispose();
         _tray = null;
-        // Await every native setup and teardown so routes/adapter are removed
-        // before we exit, while the UI thread keeps pumping (no freeze). No
-        // connect starts from here on. The blocking native work runs on
-        // background threads.
+        // Await every setup and teardown asked of the service so routes/adapter
+        // are removed before we exit, while the UI thread keeps pumping (no
+        // freeze). No connect starts from here on.
         await _manager.ShutdownAsync();
-        AppLog.Stop();
         _shutDown = true;
         Application.Current.Exit();
     }
