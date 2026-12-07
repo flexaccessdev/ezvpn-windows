@@ -27,7 +27,7 @@ internal static class ServiceInstaller
 
     private const int ErrorAccessDenied = 5;
     private const int ErrorSharingViolation = 32;
-    private const int ErrorServiceAlreadyRunning = 1056;
+    private const int ErrorServiceRequestTimeout = 1053;
     private const int ErrorServiceDoesNotExist = 1060;
 
     private static readonly TimeSpan StateTimeout = TimeSpan.FromSeconds(40);
@@ -111,9 +111,20 @@ internal static class ServiceInstaller
             exists = Sc(out _, "query", ServicePipe.ServiceName) != ErrorServiceDoesNotExist;
             if (exists)
             {
-                earlier = Registration.Read();
-                // Stopping it also lets go of an earlier copy's files.
-                StopAndWait();
+                // As it is now: whether it was running has to be seen first.
+                var registration = Registration.Read();
+                // Stopping it also lets go of an earlier copy's files. While
+                // it can't be seen to have stopped, its process may still be
+                // the one serving, whatever is registered or started after:
+                // neither its files nor its registration are changed.
+                if (!StopAndWait())
+                {
+                    Console.WriteLine(
+                        $"Its files and registration were not changed. Stop the service (sc stop {ServicePipe.ServiceName}) and run this again.");
+                    TryRemoveDirectory(incoming);
+                    return ErrorServiceRequestTimeout;
+                }
+                earlier = registration;
             }
             if (!inPlace)
             {
@@ -175,8 +186,11 @@ internal static class ServiceInstaller
     /// <summary>Start the service and wait until it runs. Returns 0, or what stopped it (and says so).</summary>
     private static int StartAndWait()
     {
+        // Its callers have seen the service stopped: "already running" is a
+        // failure too, since what runs then is not known to be what was just
+        // registered.
         var code = Sc(out var output, "start", ServicePipe.ServiceName);
-        if (code != 0 && code != ErrorServiceAlreadyRunning)
+        if (code != 0)
         {
             return Fail("start the service", code, output);
         }
@@ -235,9 +249,14 @@ internal static class ServiceInstaller
             // Nothing was stopped: there was no service, or it still runs.
             return;
         }
+        if (!StopAndWait())
+        {
+            Console.WriteLine("Could not put the earlier service back"
+                + (movedAside is null ? "." : $" (it is in {movedAside})."));
+            return;
+        }
         try
         {
-            StopAndWait();
             if (movedAside is not null)
             {
                 RemoveDirectory(InstallDirectory);
@@ -346,25 +365,27 @@ internal static class ServiceInstaller
         }
     }
 
-    private static void StopAndWait()
+    /// <summary>Stop the service and wait until it has. False (and says why) when it can't be seen to have stopped.</summary>
+    private static bool StopAndWait()
     {
         try
         {
             using var service = new ServiceController(ServicePipe.ServiceName);
             if (service.Status == ServiceControllerStatus.Stopped)
             {
-                return;
+                return true;
             }
             if (service.Status != ServiceControllerStatus.StopPending)
             {
                 service.Stop();
             }
             service.WaitForStatus(ServiceControllerStatus.Stopped, StateTimeout);
+            return true;
         }
         catch (Exception ex)
         {
-            // The step that follows reports what it then can't do.
             Console.WriteLine($"Could not stop the service: {ex.Message}");
+            return false;
         }
     }
 
