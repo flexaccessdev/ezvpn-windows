@@ -82,9 +82,13 @@ See `docs/Windows-App.md` in the `ezvpn` repo for the FFI contract.
   no property on the `msiexec` command line moves it.
 - **What the service writes.** Only its own `%ProgramData%\ezvpn-service` (the
   log, and the core's lock files), which it creates for SYSTEM and
-  Administrators to write and users to read. If a folder of that name is
-  already there and isn't exactly that, someone else made it: the service
-  refuses to start and says so, rather than write where another user prepared.
+  Administrators to write and users to read. A folder of that name that is
+  already there without that access (any user can make one under
+  `%ProgramData%`) is taken over when the service starts, as other VPN
+  services do with theirs, so nobody can keep the service from starting by
+  making it first; the service says so in its log, leaves what was inside as
+  it was, and only ever opens its own file names there. It refuses to start
+  only if the folder is a link, or its maker denied the system access to it.
   It never touches `%ProgramData%\ezvpn`, where the `ezvpn` command-line client
   keeps its configuration and keys.
 - **An app that goes quiet.** The service serves at most 16 connections, and

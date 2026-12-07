@@ -15,7 +15,7 @@ public sealed class TunnelGate
 {
     private readonly SemaphoreSlim _slot = new(1, 1);
 
-    internal Task<bool> EnterAsync(TimeSpan wait) => _slot.WaitAsync(wait);
+    internal Task<bool> EnterAsync(TimeSpan wait, CancellationToken cancel = default) => _slot.WaitAsync(wait, cancel);
 
     internal void Exit() => _slot.Release();
 }
@@ -69,8 +69,8 @@ public sealed class ServiceConnection
     private ITunnel? _tunnel;
     private bool _holdsGate;
     private bool _greeted;
-    // The read loop is over: the app hung up, or is being hung up on.
-    private volatile bool _closed;
+    // Cancelled when the read loop is over: the app hung up, or is being hung up on.
+    private readonly CancellationTokenSource _gone = new();
     private int _queuedLifecycle;
     private int _queries;
     // Every start/stop dispatched so far, and every query: none of them faults.
@@ -121,7 +121,9 @@ public sealed class ServiceConnection
             var reader = new LineReader(_stream, MaxRequestBytes);
             while (await reader.ReadLineAsync(idle.Token).ConfigureAwait(false) is { } line)
             {
-                if (!await HandleAsync(line, cancel).ConfigureAwait(false))
+                // Under the same deadline as the read: a reply can wait for
+                // room behind an app that has stopped reading.
+                if (!await HandleAsync(line, idle.Token).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -137,7 +139,7 @@ public sealed class ServiceConnection
         {
             _log($"connection failed: {ex}");
         }
-        _closed = true;
+        _gone.Cancel();
 
         try
         {
@@ -275,15 +277,24 @@ public sealed class ServiceConnection
             // Another connection's tunnel may be on its way down (the app was
             // restarted, or another user just disconnected): wait for it
             // rather than racing its teardown.
-            if (!await _gate.EnterAsync(_gateWait).ConfigureAwait(false))
+            bool entered;
+            try
+            {
+                entered = await _gate.EnterAsync(_gateWait, _gone.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The app gave up while this waited its turn: there is nobody
+                // to start a tunnel for, and no reason to keep its connection.
+                return;
+            }
+            if (!entered)
             {
                 Post(Failure(request.Id, "Another ezvpn session on this PC has the tunnel. Disconnect it there first."));
                 return;
             }
-            if (_closed)
+            if (_gone.IsCancellationRequested)
             {
-                // The app gave up while this waited its turn: there is nobody
-                // to start a tunnel for.
                 _gate.Exit();
                 return;
             }

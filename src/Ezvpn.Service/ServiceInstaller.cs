@@ -26,6 +26,7 @@ internal static class ServiceInstaller
         "Runs the VPN tunnel for the ezvpn app: creates the network adapter and the routes when the app connects.";
 
     private const int ErrorAccessDenied = 5;
+    private const int ErrorSharingViolation = 32;
     private const int ErrorServiceAlreadyRunning = 1056;
     private const int ErrorServiceDoesNotExist = 1060;
 
@@ -45,9 +46,41 @@ internal static class ServiceInstaller
     ///
     /// A service that is already installed keeps running until the new copy is
     /// complete, and what it ran from is kept until the new one has started:
-    /// if it doesn't, the earlier one is put back and started.
+    /// if it doesn't, the earlier one is put back as it was.
     /// </summary>
-    public static int Install()
+    public static int Install() => Exclusively(InstallLocked);
+
+    /// <summary>Stop the service and remove it. Returns 0 (also when there is none), or the Windows error code.</summary>
+    public static int Uninstall() => Exclusively(UninstallLocked);
+
+    // Two setups at once would move each other's directories about. What they
+    // contend for is a file where only administrators can make one, so no
+    // other user can hold it against them.
+    private static int Exclusively(Func<int> setup)
+    {
+        FileStream held;
+        try
+        {
+            held = new FileStream(InstallDirectory + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Console.WriteLine("Run this from an administrator terminal.");
+            return ErrorAccessDenied;
+        }
+        catch (IOException)
+        {
+            Console.WriteLine("Another setup of the ezvpn service is running. Try again when it has finished.");
+            return ErrorSharingViolation;
+        }
+        using (held)
+        {
+            return setup();
+        }
+    }
+
+    private static int InstallLocked()
     {
         var source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         // Run from the copy itself: it is what there is to register.
@@ -56,22 +89,29 @@ internal static class ServiceInstaller
         var previous = InstallDirectory + ".old";
         var exe = Path.Combine(InstallDirectory, ServicePipe.ServiceExeName);
 
-        // What the service ran before this (an earlier copy, or the MSI's),
+        // The service as it was before this (an earlier copy, or the MSI's),
         // once it has been stopped: null while there is nothing to put back.
-        string? commandBefore = null;
+        Registration? earlier = null;
         var movedAside = false;
         var exists = false;
         try
         {
             if (!inPlace)
             {
+                // A setup that was cut short between moving the installed
+                // copy aside and moving the new one in left the only working
+                // copy there. Put it back before anything is cleared.
+                if (!Directory.Exists(InstallDirectory) && Directory.Exists(previous))
+                {
+                    Directory.Move(previous, InstallDirectory);
+                }
                 RemoveDirectory(incoming);
                 CopyDirectory(new DirectoryInfo(source), incoming);
             }
             exists = Sc(out _, "query", ServicePipe.ServiceName) != ErrorServiceDoesNotExist;
             if (exists)
             {
-                commandBefore = CommandLine();
+                earlier = Registration.Read();
                 // Stopping it also lets go of an earlier copy's files.
                 StopAndWait();
             }
@@ -89,7 +129,7 @@ internal static class ServiceInstaller
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Console.WriteLine($"Could not copy the service to {InstallDirectory}: {ex.Message}");
-            Restore(movedAside ? previous : null, commandBefore);
+            Restore(movedAside ? previous : null, earlier);
             TryRemoveDirectory(incoming);
             if (ex is UnauthorizedAccessException)
             {
@@ -99,40 +139,41 @@ internal static class ServiceInstaller
             return 1;
         }
 
-        var code = Register(exe, exists);
-        if (code == 0)
-        {
-            code = StartAndWait(exe);
-        }
+        // The service's command line: quoted, since the path has spaces. An
+        // existing service gets no more than this until the new copy runs:
+        // these two are what Restore puts back.
+        var binPath = $"\"{exe}\"";
+        var code = exists
+            ? Sc(out var output, "config", ServicePipe.ServiceName, "binPath=", binPath, "start=", "auto")
+            : Sc(out output, "create", ServicePipe.ServiceName, "binPath=", binPath, "start=", "auto",
+                "DisplayName=", DisplayName);
         if (code != 0)
         {
-            Restore(movedAside ? previous : null, commandBefore);
+            Fail(exists ? "update the service" : "create the service", code, output);
+            Restore(movedAside ? previous : null, earlier);
             return code;
         }
-        TryRemoveDirectory(previous);
-        Console.WriteLine($"{ServicePipe.ServiceName} is installed and running ({exe}).");
-        return 0;
-    }
-
-    private static int Register(string exe, bool exists)
-    {
-        // The service's command line: quoted, since the path has spaces.
-        var binPath = $"\"{exe}\"";
-        var code = Sc(out var output, exists ? "config" : "create", ServicePipe.ServiceName,
-            "binPath=", binPath, "start=", "auto", "DisplayName=", DisplayName);
+        code = StartAndWait();
         if (code != 0)
         {
-            return Fail(exists ? "update the service" : "create the service", code, output);
+            Console.WriteLine($"Its log is {ServiceLog.FilePath}; \"{exe}\" run shows why it can't start.");
+            Restore(movedAside ? previous : null, earlier);
+            return code;
         }
+
+        Sc(out _, "config", ServicePipe.ServiceName, "DisplayName=", DisplayName);
         Sc(out _, "description", ServicePipe.ServiceName, Description);
         // Restart after a crash (the core aborts the process on a panic), so
         // the next Connect finds the service again.
         Sc(out _, "failure", ServicePipe.ServiceName,
             "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/60000");
+        TryRemoveDirectory(previous);
+        Console.WriteLine($"{ServicePipe.ServiceName} is installed and running ({exe}).");
         return 0;
     }
 
-    private static int StartAndWait(string exe)
+    /// <summary>Start the service and wait until it runs. Returns 0, or what stopped it (and says so).</summary>
+    private static int StartAndWait()
     {
         var code = Sc(out var output, "start", ServicePipe.ServiceName);
         if (code != 0 && code != ErrorServiceAlreadyRunning)
@@ -147,22 +188,49 @@ internal static class ServiceInstaller
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"The service was registered but did not start: {ex.Message}");
-            Console.WriteLine($"Its log is {ServiceLog.FilePath}; \"{exe}\" run shows why it can't start.");
+            Console.WriteLine($"The service did not start: {ex.Message}");
             return 1;
         }
     }
 
-    /// <summary>The command line the service is registered with, as Windows stores it.</summary>
-    private static string? CommandLine() => Registry.GetValue(
-        $@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\{ServicePipe.ServiceName}", "ImagePath", null) as string;
-
-    // The new copy could not be put in place or did not start: have the
-    // service that was stopped for it run again, from the copy that was moved
-    // aside (if one was) and with the command line it had.
-    private static void Restore(string? movedAside, string? commandBefore)
+    /// <summary>What setup changes of a service that is already there, before the new copy has run.</summary>
+    private sealed record Registration(string CommandLine, string StartType, bool WasRunning)
     {
-        if (commandBefore is null)
+        public static Registration? Read()
+        {
+            var key = $@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\{ServicePipe.ServiceName}";
+            if (Registry.GetValue(key, "ImagePath", null) is not string commandLine)
+            {
+                return null;
+            }
+            // As sc.exe names them.
+            var startType = Registry.GetValue(key, "Start", null) switch
+            {
+                3 => "demand",
+                4 => "disabled",
+                _ => Registry.GetValue(key, "DelayedAutostart", null) is 1 ? "delayed-auto" : "auto",
+            };
+            bool running;
+            try
+            {
+                using var service = new ServiceController(ServicePipe.ServiceName);
+                running = service.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending;
+            }
+            catch (Exception)
+            {
+                running = false;
+            }
+            return new Registration(commandLine, startType, running);
+        }
+    }
+
+    // The new copy could not be put in place or did not start: put the
+    // service that was stopped for it back as it was — the copy that was
+    // moved aside (if one was), its command line and start type — and start
+    // it if it was running. Says what came of it, never more than that.
+    private static void Restore(string? movedAside, Registration? earlier)
+    {
+        if (earlier is null)
         {
             // Nothing was stopped: there was no service, or it still runs.
             return;
@@ -175,18 +243,34 @@ internal static class ServiceInstaller
                 RemoveDirectory(InstallDirectory);
                 Directory.Move(movedAside, InstallDirectory);
             }
-            Sc(out _, "config", ServicePipe.ServiceName, "binPath=", commandBefore);
-            Sc(out _, "start", ServicePipe.ServiceName);
-            Console.WriteLine("The service that was installed before is back in place.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Console.WriteLine($"Could not put the earlier service back (it is in {movedAside}): {ex.Message}");
+            return;
+        }
+        var code = Sc(out var output, "config", ServicePipe.ServiceName,
+            "binPath=", earlier.CommandLine, "start=", earlier.StartType);
+        if (code != 0)
+        {
+            Fail("put the earlier service's registration back", code, output);
+            return;
+        }
+        if (!earlier.WasRunning)
+        {
+            Console.WriteLine("The service that was installed before is back in place (it was not running, and is not).");
+        }
+        else if (StartAndWait() == 0)
+        {
+            Console.WriteLine("The service that was installed before is back in place and running.");
+        }
+        else
+        {
+            Console.WriteLine("The service that was installed before is back in place, but is not running.");
         }
     }
 
-    /// <summary>Stop the service and remove it. Returns 0 (also when there is none), or the Windows error code.</summary>
-    public static int Uninstall()
+    private static int UninstallLocked()
     {
         if (Sc(out _, "query", ServicePipe.ServiceName) == ErrorServiceDoesNotExist)
         {

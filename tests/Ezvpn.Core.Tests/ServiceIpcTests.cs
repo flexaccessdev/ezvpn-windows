@@ -279,7 +279,7 @@ public class ServiceIpcTests
     }
 
     [Fact]
-    public async Task CancelledStart_ClosesTheConnection_AndTheServiceStopsWhatItBegan()
+    public async Task CancelledStart_IsLetGoOf_WhileItWaitsForTheTunnelSlot()
     {
         var gate = new TunnelGate();
         await using var first = await Service.StartAsync(gate);
@@ -293,14 +293,30 @@ public class ServiceIpcTests
         cancel.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => starting.WaitAsync(Patience));
-        // Its connection is closed, so the service is done with it once the
-        // first tunnel lets the abandoned start run its course.
-        await held.DisposeAsync().AsTask().WaitAsync(Patience);
+        // Its connection is closed, and the service is done with it at once:
+        // it does not go on waiting (30 s) for a tunnel nobody wants.
         await second.Served.WaitAsync(Patience);
-        // Nothing of it is left: no tunnel was started for it, or the one that
-        // was has been stopped.
-        Assert.True(second.Core.Tunnel is null || second.Core.Tunnel.Disposals == 1);
-        Assert.True(await gate.EnterForTestAsync());
+        Assert.Empty(second.Core.Configs);
+        // The first tunnel was not disturbed, and still has the slot.
+        Assert.True((await held.TryGetStatusAsync().WaitAsync(Patience))?.IsConnected);
+        Assert.Equal(0, first.Core.Tunnel!.Disposals);
+    }
+
+    [Fact]
+    public async Task ConnectionThatStopsReadingItsReplies_IsHungUpOn()
+    {
+        await using var service = await Service.StartAsync(idleWait: TimeSpan.FromMilliseconds(500));
+
+        // Greeted, no tunnel, and far more requests than the service will
+        // queue replies for, none of which is ever read.
+        var requests = new StringBuilder($$"""{"id":1,"op":"hello","ipc":{{ServicePipe.ProtocolVersion}}}""" + "\n");
+        for (var id = 2; id < 20_000; id++)
+        {
+            requests.Append($$"""{"id":{{id}},"op":"status"}""").Append('\n');
+        }
+        _ = service.Client.WriteAsync(Encoding.UTF8.GetBytes(requests.ToString())).AsTask();
+
+        await service.Served.WaitAsync(Patience);
     }
 
     [Fact]

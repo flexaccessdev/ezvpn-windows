@@ -45,8 +45,10 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   The service's data is `%ProgramData%\ezvpn-service` (`ServiceDataDirectory`:
   SYSTEM/Administrators write, users read), which it creates itself and points
   the core's lock files at (`EZVPN_RUNTIME_DIR`). A folder of that name that
-  isn't exactly as the service makes it is **refused, never repaired**: the
-  service does not start. It never touches `%ProgramData%\ezvpn`, which is the
+  a user made first is taken over at start (owner and access of the folder
+  itself, set on a handle that follows no link — never by name, never its
+  contents), as Tailscale and Mullvad do; a link, or one the system is denied
+  access to, stops the service from starting. It never touches `%ProgramData%\ezvpn`, which is the
   `ezvpn` CLI's (its config and keys) — the app and the CLI share nothing.
   The app in turn gives every request a deadline (`ServiceTunnel`), so a
   service that stops answering can't hold a connect, a disconnect or the exit

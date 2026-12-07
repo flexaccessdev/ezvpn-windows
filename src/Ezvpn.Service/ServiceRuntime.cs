@@ -46,7 +46,7 @@ internal sealed class ServiceRuntime
         // First, and not optional: the core keeps its lock files there (told
         // so just below; by default it would use the command-line client's
         // directory), so no tunnel may start in a directory someone else made.
-        ServiceDataDirectory.Secure();
+        var tookOver = ServiceDataDirectory.Secure();
         Environment.SetEnvironmentVariable(
             ServiceDataDirectory.RuntimeDirectoryVariable, ServiceDataDirectory.FullPath);
         // The log is best effort from here.
@@ -60,6 +60,12 @@ internal sealed class ServiceRuntime
             ServiceLog.Write(
                 "service",
                 $"ezvpn service {Version} · protocol {CoreInfo.ProtocolVersion} started (pid {Environment.ProcessId})");
+            if (tookOver)
+            {
+                ServiceLog.Write(
+                    "service",
+                    $"{ServiceDataDirectory.FullPath} was there already, made by someone else: took it over (what was in it is left as it was)");
+            }
             _slots.Wait();
             var first = ServicePipeEndpoint.Listen(ServicePipe.Name);
             _listener = Task.Run(() => ListenAsync(first));
