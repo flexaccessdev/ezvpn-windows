@@ -26,19 +26,21 @@ public static class TunnelService
 
     /// <summary>
     /// Start a tunnel in the service. See <see cref="ServiceTunnel.StartAsync"/>
-    /// for the events and what it throws.
+    /// for the events, what it throws and what <paramref name="cancel"/> does.
     /// </summary>
-    public static async Task<ServiceTunnel> StartAsync(string profileName, string configJson, Action<EzvpnEvent> onEvent)
+    public static async Task<ServiceTunnel> StartAsync(
+        string profileName, string configJson, Action<EzvpnEvent> onEvent, CancellationToken cancel)
     {
-        var pipe = await ServicePipeEndpoint.ConnectAsync(ServicePipe.Name, ConnectTimeout).ConfigureAwait(false);
-        return await ServiceTunnel.StartAsync(pipe, profileName, configJson, onEvent).ConfigureAwait(false);
+        var pipe = await ServicePipeEndpoint.ConnectAsync(ServicePipe.Name, ConnectTimeout, cancel).ConfigureAwait(false);
+        return await ServiceTunnel.StartAsync(pipe, profileName, configJson, onEvent, cancel).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Why the service can't be used right now, or null when it answers,
     /// speaks this app's protocol and is this app's version. (The MSI installs
-    /// the two together; a build set up by hand keeps its service until it is
-    /// set up again.)
+    /// the two together. A development build set up by hand keeps its service
+    /// until it is set up again, and a rebuild keeps the version, so this
+    /// can't tell a stale one: <c>Ezvpn.Service.exe install</c> replaces it.)
     /// </summary>
     public static async Task<string?> CheckAsync()
     {

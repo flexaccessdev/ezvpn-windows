@@ -65,7 +65,7 @@ public static class ServicePipeEndpoint
     /// <paramref name="timeout"/> (the service isn't installed or running) or
     /// this account isn't let in.
     /// </summary>
-    public static async Task<Stream> ConnectAsync(string name, TimeSpan timeout)
+    public static async Task<Stream> ConnectAsync(string name, TimeSpan timeout, CancellationToken cancel = default)
     {
         // No more than the interactive rule grants, and at identification
         // level: the service may see who is calling but can never act as them.
@@ -78,7 +78,7 @@ public static class ServicePipeEndpoint
             HandleInheritability.None);
         try
         {
-            await pipe.ConnectAsync((int)timeout.TotalMilliseconds).ConfigureAwait(false);
+            await pipe.ConnectAsync((int)timeout.TotalMilliseconds, cancel).ConfigureAwait(false);
             return pipe;
         }
         catch (Exception ex) when (ex is TimeoutException or IOException)

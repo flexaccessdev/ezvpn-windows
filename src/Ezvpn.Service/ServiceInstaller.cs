@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.ServiceProcess;
 using Ezvpn.Core.Ipc;
+using Microsoft.Win32;
 
 namespace Ezvpn.Service;
 
@@ -41,25 +42,55 @@ internal static class ServiceInstaller
     /// Copy this build to <see cref="InstallDirectory"/>, create the service
     /// (or point an existing one at the copy) and start it. Returns 0, or the
     /// Windows error code that stopped it.
+    ///
+    /// A service that is already installed keeps running until the new copy is
+    /// complete, and what it ran from is kept until the new one has started:
+    /// if it doesn't, the earlier one is put back and started.
     /// </summary>
     public static int Install()
     {
-        var exists = Sc(out _, "query", ServicePipe.ServiceName) != ErrorServiceDoesNotExist;
-        if (exists)
-        {
-            // Already there (an earlier copy, or the MSI's): stop it, which
-            // also lets go of an earlier copy's files.
-            StopAndWait();
-        }
+        var source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        // Run from the copy itself: it is what there is to register.
+        var inPlace = string.Equals(source, InstallDirectory, StringComparison.OrdinalIgnoreCase);
+        var incoming = InstallDirectory + ".new";
+        var previous = InstallDirectory + ".old";
+        var exe = Path.Combine(InstallDirectory, ServicePipe.ServiceExeName);
 
-        string exe;
+        // What the service ran before this (an earlier copy, or the MSI's),
+        // once it has been stopped: null while there is nothing to put back.
+        string? commandBefore = null;
+        var movedAside = false;
+        var exists = false;
         try
         {
-            exe = Stage();
+            if (!inPlace)
+            {
+                RemoveDirectory(incoming);
+                CopyDirectory(new DirectoryInfo(source), incoming);
+            }
+            exists = Sc(out _, "query", ServicePipe.ServiceName) != ErrorServiceDoesNotExist;
+            if (exists)
+            {
+                commandBefore = CommandLine();
+                // Stopping it also lets go of an earlier copy's files.
+                StopAndWait();
+            }
+            if (!inPlace)
+            {
+                RemoveDirectory(previous);
+                if (Directory.Exists(InstallDirectory))
+                {
+                    Directory.Move(InstallDirectory, previous);
+                    movedAside = true;
+                }
+                Directory.Move(incoming, InstallDirectory);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Console.WriteLine($"Could not copy the service to {InstallDirectory}: {ex.Message}");
+            Restore(movedAside ? previous : null, commandBefore);
+            TryRemoveDirectory(incoming);
             if (ex is UnauthorizedAccessException)
             {
                 Console.WriteLine("Run this from an administrator terminal.");
@@ -67,44 +98,52 @@ internal static class ServiceInstaller
             }
             return 1;
         }
+
+        var code = Register(exe, exists);
+        if (code == 0)
+        {
+            code = StartAndWait(exe);
+        }
+        if (code != 0)
+        {
+            Restore(movedAside ? previous : null, commandBefore);
+            return code;
+        }
+        TryRemoveDirectory(previous);
+        Console.WriteLine($"{ServicePipe.ServiceName} is installed and running ({exe}).");
+        return 0;
+    }
+
+    private static int Register(string exe, bool exists)
+    {
         // The service's command line: quoted, since the path has spaces.
         var binPath = $"\"{exe}\"";
-
-        int code;
-        if (!exists)
+        var code = Sc(out var output, exists ? "config" : "create", ServicePipe.ServiceName,
+            "binPath=", binPath, "start=", "auto", "DisplayName=", DisplayName);
+        if (code != 0)
         {
-            code = Sc(out var output, "create", ServicePipe.ServiceName,
-                "binPath=", binPath, "start=", "auto", "DisplayName=", DisplayName);
-            if (code != 0)
-            {
-                return Fail("create the service", code, output);
-            }
+            return Fail(exists ? "update the service" : "create the service", code, output);
         }
-        else
-        {
-            code = Sc(out var output, "config", ServicePipe.ServiceName,
-                "binPath=", binPath, "start=", "auto", "DisplayName=", DisplayName);
-            if (code != 0)
-            {
-                return Fail("update the service", code, output);
-            }
-        }
-
         Sc(out _, "description", ServicePipe.ServiceName, Description);
         // Restart after a crash (the core aborts the process on a panic), so
         // the next Connect finds the service again.
         Sc(out _, "failure", ServicePipe.ServiceName,
             "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/60000");
+        return 0;
+    }
 
-        code = Sc(out var startOutput, "start", ServicePipe.ServiceName);
+    private static int StartAndWait(string exe)
+    {
+        var code = Sc(out var output, "start", ServicePipe.ServiceName);
         if (code != 0 && code != ErrorServiceAlreadyRunning)
         {
-            return Fail("start the service", code, startOutput);
+            return Fail("start the service", code, output);
         }
         try
         {
             using var service = new ServiceController(ServicePipe.ServiceName);
             service.WaitForStatus(ServiceControllerStatus.Running, StateTimeout);
+            return 0;
         }
         catch (Exception ex)
         {
@@ -112,9 +151,38 @@ internal static class ServiceInstaller
             Console.WriteLine($"Its log is {ServiceLog.FilePath}; \"{exe}\" run shows why it can't start.");
             return 1;
         }
+    }
 
-        Console.WriteLine($"{ServicePipe.ServiceName} is installed and running ({exe}).");
-        return 0;
+    /// <summary>The command line the service is registered with, as Windows stores it.</summary>
+    private static string? CommandLine() => Registry.GetValue(
+        $@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\{ServicePipe.ServiceName}", "ImagePath", null) as string;
+
+    // The new copy could not be put in place or did not start: have the
+    // service that was stopped for it run again, from the copy that was moved
+    // aside (if one was) and with the command line it had.
+    private static void Restore(string? movedAside, string? commandBefore)
+    {
+        if (commandBefore is null)
+        {
+            // Nothing was stopped: there was no service, or it still runs.
+            return;
+        }
+        try
+        {
+            StopAndWait();
+            if (movedAside is not null)
+            {
+                RemoveDirectory(InstallDirectory);
+                Directory.Move(movedAside, InstallDirectory);
+            }
+            Sc(out _, "config", ServicePipe.ServiceName, "binPath=", commandBefore);
+            Sc(out _, "start", ServicePipe.ServiceName);
+            Console.WriteLine("The service that was installed before is back in place.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"Could not put the earlier service back (it is in {movedAside}): {ex.Message}");
+        }
     }
 
     /// <summary>Stop the service and remove it. Returns 0 (also when there is none), or the Windows error code.</summary>
@@ -123,55 +191,48 @@ internal static class ServiceInstaller
         if (Sc(out _, "query", ServicePipe.ServiceName) == ErrorServiceDoesNotExist)
         {
             Console.WriteLine($"{ServicePipe.ServiceName} is not installed.");
-            return 0;
         }
-        StopAndWait();
-        var code = Sc(out var output, "delete", ServicePipe.ServiceName);
-        if (code != 0)
+        else
         {
-            return Fail("remove the service", code, output);
+            StopAndWait();
+            var code = Sc(out var output, "delete", ServicePipe.ServiceName);
+            if (code != 0)
+            {
+                return Fail("remove the service", code, output);
+            }
+            Console.WriteLine($"{ServicePipe.ServiceName} is removed.");
         }
-        Console.WriteLine($"{ServicePipe.ServiceName} is removed.");
+        // Also when the service itself is gone already (the MSI's uninstall
+        // removes it): a copy made here would otherwise stay for good.
+        TryRemoveDirectory(InstallDirectory);
+        TryRemoveDirectory(InstallDirectory + ".new");
+        TryRemoveDirectory(InstallDirectory + ".old");
+        return 0;
+    }
+
+    private static void TryRemoveDirectory(string path)
+    {
         try
         {
-            RemoveInstallDirectory();
+            RemoveDirectory(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Run from the copy itself, say: its own files are in use.
-            Console.WriteLine($"Could not remove {InstallDirectory}: {ex.Message}");
+            Console.WriteLine($"Could not remove {path}: {ex.Message}");
         }
-        return 0;
     }
 
-    /// <summary>
-    /// Replace <see cref="InstallDirectory"/> with a copy of the directory this
-    /// executable is in, and return the copy's service executable.
-    /// </summary>
-    private static string Stage()
+    private static void RemoveDirectory(string path)
     {
-        var source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        var exe = Path.Combine(InstallDirectory, ServicePipe.ServiceExeName);
-        if (string.Equals(source, InstallDirectory, StringComparison.OrdinalIgnoreCase))
-        {
-            // Run from the copy: it is what there is to register.
-            return exe;
-        }
-        RemoveInstallDirectory();
-        CopyDirectory(new DirectoryInfo(source), InstallDirectory);
-        return exe;
-    }
-
-    private static void RemoveInstallDirectory()
-    {
-        var directory = new DirectoryInfo(InstallDirectory);
+        var directory = new DirectoryInfo(path);
         if (!directory.Exists)
         {
             return;
         }
         if (directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
         {
-            throw new IOException($"{InstallDirectory} is a link; refusing to use it.");
+            throw new IOException($"{path} is a link; refusing to use it.");
         }
         directory.Delete(recursive: true);
     }

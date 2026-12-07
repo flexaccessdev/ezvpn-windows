@@ -76,12 +76,20 @@ See `docs/Windows-App.md` in the `ezvpn` repo for the FFI contract.
 - **The pipe's name** is under `ProtectedPrefix\Administrators`, where Windows
   lets only administrators and services create a pipe, so an unprivileged
   program cannot pose as the service to collect keys.
-
-- **Where the service runs from.** As LocalSystem it must run from a folder
-  only administrators can change. The MSI gives its install folder that access
-  itself, wherever the folder is. What it cannot settle is a folder *above* a
-  custom install folder that standard users are allowed to rename; keep to
-  Program Files unless the path is the administrators' alone.
+- **Where the service runs from.** As LocalSystem it must run from a path only
+  administrators can change, every folder of it. So the MSI installs to
+  `%ProgramFiles%\ezvpn` and nowhere else: its wizard has no folder page, and
+  no property on the `msiexec` command line moves it.
+- **What the service writes.** Only its own `%ProgramData%\ezvpn-service` (the
+  log, and the core's lock files), which it creates for SYSTEM and
+  Administrators to write and users to read. If a folder of that name is
+  already there and isn't exactly that, someone else made it: the service
+  refuses to start and says so, rather than write where another user prepared.
+  It never touches `%ProgramData%\ezvpn`, where the `ezvpn` command-line client
+  keeps its configuration and keys.
+- **An app that goes quiet.** The service serves at most 16 connections, and
+  hangs up on one that has had no tunnel, and no start under way, for 10
+  seconds.
 
 ### A copy the MSI didn't install
 
@@ -91,9 +99,12 @@ app shows *The ezvpn service isn't running* with a **Set up service** button.
 That runs `Ezvpn.Service.exe install` elevated (one UAC prompt), which copies
 the build to `%ProgramFiles%\ezvpn-service`, registers the service from that
 copy and starts it: the service never runs from the folder the build is in,
-which its user may be able to write to. A rebuilt copy has to be set up again
-to replace the service (the app says so when the versions differ). From a
-terminal:
+which its user may be able to write to. The copy is complete before the
+service that is already installed is stopped, and that one is put back and
+started if the new one doesn't start. A rebuilt copy has to be set up again to
+replace the service. The app offers the button only when the service isn't
+running or is another version, which a rebuild of the same version is not: for
+that, run the install from a terminal:
 
 ```powershell
 # In an administrator terminal, in the app's directory
@@ -184,8 +195,9 @@ installed it, so the first run shows **Set up service**
 ([above](#a-copy-the-msi-didnt-install)): press it and accept the UAC prompt.
 That copies the build to `%ProgramFiles%\ezvpn-service` and runs the service
 from there, so rebuilding never touches a running service, and a change to the
-service takes **Set up service** again (or `Ezvpn.Service.exe install` in an
-administrator terminal) to reach it. To iterate on the service, run
+service takes `Ezvpn.Service.exe install` in an administrator terminal to
+reach it (the button is gone once a service of this version answers). To
+iterate on the service, run
 `Ezvpn.Service.exe run` in an administrator terminal instead of installing it.
 An installed MSI's service is the same `EzvpnService`: **Set up service** from
 a development build points it at the development copy, and reinstalling the
@@ -299,7 +311,7 @@ server's `authorized_keys` file.
 
 ## Logs
 
-The service logs to `%ProgramData%\ezvpn\ezvpn.log`, with the previous run kept
+The service logs to `%ProgramData%\ezvpn-service\ezvpn.log`, with the previous run kept
 as `ezvpn.log.1`: the Rust core's log, filtered by `RUST_LOG` (default
 `info,iroh=warn,tracing=warn`), and the service's own timings for each connect
 (when `ezvpn_start` returned, when each event arrived) and disconnect. Every

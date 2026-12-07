@@ -31,7 +31,7 @@ public sealed class ServiceTunnel : IAsyncDisposable
     // The service answers hello and status at once.
     private static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(5);
-    // A start can wait 15 s for another connection's tunnel to finish tearing
+    // A start can wait 30 s for another connection's tunnel to finish tearing
     // down, then for the core to bring its endpoint online (13 s at most).
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
     // ezvpn_stop waits up to 5 s for the endpoint's close after the teardown;
@@ -86,18 +86,22 @@ public sealed class ServiceTunnel : IAsyncDisposable
     /// <param name="onEvent">Called on a background thread — possibly before
     /// this method returns — in the order the events happened. It must return
     /// quickly; exceptions it throws are swallowed.</param>
+    /// <param name="cancel">Gives the start up: the connection is closed at
+    /// once, and the service stops whatever it had begun.</param>
     /// <exception cref="EzvpnException">The core refused to start; the message is its own.</exception>
     /// <exception cref="ServiceUnavailableException">The service can't be used or went away.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired.</exception>
     public static async Task<ServiceTunnel> StartAsync(
-        Stream stream, string profileName, string configJson, Action<EzvpnEvent> onEvent)
+        Stream stream, string profileName, string configJson, Action<EzvpnEvent> onEvent,
+        CancellationToken cancel = default)
     {
         var tunnel = new ServiceTunnel(stream, onEvent);
         try
         {
-            await tunnel.HelloAsync().ConfigureAwait(false);
+            await tunnel.HelloAsync(cancel).ConfigureAwait(false);
             var reply = await tunnel.RequestAsync(
                 new IpcMessage { Op = IpcMessage.OpStart, Name = profileName, Config = configJson },
-                StartTimeout).ConfigureAwait(false);
+                StartTimeout, cancel).ConfigureAwait(false);
             if (reply.Ok != true)
             {
                 throw new EzvpnException(reply.Error is { Length: > 0 } error ? error : "ezvpn_start failed");
@@ -185,10 +189,11 @@ public sealed class ServiceTunnel : IAsyncDisposable
         await _readLoop.ConfigureAwait(false);
     }
 
-    private async Task<string> HelloAsync()
+    private async Task<string> HelloAsync(CancellationToken cancel = default)
     {
         var reply = await RequestAsync(
-            new IpcMessage { Op = IpcMessage.OpHello, Ipc = ServicePipe.ProtocolVersion }, HelloTimeout).ConfigureAwait(false);
+            new IpcMessage { Op = IpcMessage.OpHello, Ipc = ServicePipe.ProtocolVersion }, HelloTimeout, cancel)
+            .ConfigureAwait(false);
         if (reply.Ok != true)
         {
             throw new ServiceUnavailableException(
@@ -214,25 +219,33 @@ public sealed class ServiceTunnel : IAsyncDisposable
     /// Send a request and return its reply. Throws
     /// <see cref="ServiceUnavailableException"/> when the connection is lost,
     /// or when the request isn't sent and answered within
-    /// <paramref name="timeout"/>.
+    /// <paramref name="timeout"/>, and <see cref="OperationCanceledException"/>
+    /// when <paramref name="cancel"/> fires. Either way the request stops
+    /// there: it is not left waiting to be written.
     /// </summary>
-    private async Task<IpcMessage> RequestAsync(IpcMessage request, TimeSpan timeout)
+    private async Task<IpcMessage> RequestAsync(IpcMessage request, TimeSpan timeout, CancellationToken cancel = default)
     {
         var id = Interlocked.Increment(ref _lastId);
         request.Id = id;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        deadline.CancelAfter(timeout);
         try
         {
-            return await ExchangeAsync(id, request).WaitAsync(timeout).ConfigureAwait(false);
+            return await ExchangeAsync(id, request, deadline.Token).ConfigureAwait(false);
         }
-        catch (TimeoutException ex)
+        catch (OperationCanceledException ex)
         {
             // A reply that still comes is dropped by the read loop.
             _pending.TryRemove(id, out _);
+            if (cancel.IsCancellationRequested)
+            {
+                throw;
+            }
             throw new ServiceUnavailableException(SilentMessage, ex);
         }
     }
 
-    private async Task<IpcMessage> ExchangeAsync(long id, IpcMessage request)
+    private async Task<IpcMessage> ExchangeAsync(long id, IpcMessage request, CancellationToken cancel)
     {
         // Completed by the read loop: never run the caller's continuation on it.
         var reply = new TaskCompletionSource<IpcMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -249,23 +262,23 @@ public sealed class ServiceTunnel : IAsyncDisposable
         }
         try
         {
-            await _writeLock.WaitAsync().ConfigureAwait(false);
+            await _writeLock.WaitAsync(cancel).ConfigureAwait(false);
             try
             {
-                await _stream.WriteAsync(request.ToLine()).ConfigureAwait(false);
-                await _stream.FlushAsync().ConfigureAwait(false);
+                await _stream.WriteAsync(request.ToLine(), cancel).ConfigureAwait(false);
+                await _stream.FlushAsync(cancel).ConfigureAwait(false);
             }
             finally
             {
                 _writeLock.Release();
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _pending.TryRemove(id, out _);
             throw new ServiceUnavailableException(LostMessage, ex);
         }
-        return await reply.Task.ConfigureAwait(false);
+        return await reply.Task.WaitAsync(cancel).ConfigureAwait(false);
     }
 
     private async Task ReadLoopAsync()

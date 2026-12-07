@@ -49,6 +49,9 @@ public sealed class TunnelsManager : ObservableObject
     // Set by ShutdownAsync: from then on no connect starts, so the work it
     // waits for is all there will be.
     private bool _shuttingDown;
+    // Gives up the start still on its way to the service: cancelled by
+    // whatever supersedes that attempt.
+    private CancellationTokenSource? _setupCancel;
 
     // A status poll is in flight / another was asked for meanwhile.
     private bool _polling;
@@ -343,15 +346,16 @@ public sealed class TunnelsManager : ObservableObject
         }
 
         // Claim this attempt. A subsequent disconnect/reconnect bumps _generation,
-        // marking the in-flight start below as stale. Another profile still in
-        // setup is superseded: it goes back to Disconnected (its tunnel is
-        // stopped when its start returns).
+        // marking the in-flight start below as stale, and cancels it. Another
+        // profile still in setup is superseded: it goes back to Disconnected,
+        // and its start is given up (the service stops what it had begun).
         var generation = ++_generation;
         if (_pending is not null && !ReferenceEquals(_pending, vm))
         {
             _pending.SetDisconnected();
         }
         _pending = vm;
+        _setupCancel?.Cancel();
 
         vm.SetConnecting();
         RefreshCurrentMarkers();
@@ -375,6 +379,8 @@ public sealed class TunnelsManager : ObservableObject
         var previousNative = _nativeWork;
         var thisSetup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _nativeWork = Task.WhenAll(previousNative, thisSetup.Task);
+        var setup = new CancellationTokenSource();
+        _setupCancel = setup;
 
         try
         {
@@ -395,21 +401,22 @@ public sealed class TunnelsManager : ObservableObject
 
             // Events arrive on a background thread; hop to the UI thread
             // without waiting. The service logs the connect and each event's
-            // timing (%ProgramData%\ezvpn\ezvpn.log).
+            // timing (%ProgramData%\ezvpn-service\ezvpn.log).
             var name = vm.Profile.Name;
             var session = await Task.Run(() => TunnelService.StartAsync(
                 name,
                 json,
-                ev => _dispatcher.TryEnqueue(() => OnTunnelEvent(generation, ev)))).ConfigureAwait(true);
+                ev => _dispatcher.TryEnqueue(() => OnTunnelEvent(generation, ev)),
+                setup.Token)).ConfigureAwait(true);
             // The service answered: drop a "not running" shown earlier (and
             // keep saying so if it is another version's).
             _ = CheckServiceAsync();
             if (generation != _generation)
             {
-                // Superseded while starting (disconnected or reconnected): the
-                // tunnel we just got is orphaned — stop it, don't install it.
-                // The next start waits for it (thisSetup completes only after
-                // this).
+                // Superseded just as the start returned (disconnected or
+                // reconnected): the tunnel we got is orphaned — stop it, don't
+                // install it. The next start waits for it (thisSetup completes
+                // only after this).
                 await DisposeSessionAsync(session).ConfigureAwait(true);
                 return;
             }
@@ -422,6 +429,13 @@ public sealed class TunnelsManager : ObservableObject
             // An event that arrived before the session was installed was
             // dropped (no session to act on yet); catch up on the state now.
             Poll();
+        }
+        catch (OperationCanceledException) when (setup.IsCancellationRequested)
+        {
+            // Superseded while starting: whoever cancelled has already reset
+            // this view model, and the connection is closed, which makes the
+            // service stop whatever it had begun. The next start does not
+            // wait here for that: the service makes it wait its turn.
         }
         catch (Exception ex)
         {
@@ -448,6 +462,11 @@ public sealed class TunnelsManager : ObservableObject
         }
         finally
         {
+            if (ReferenceEquals(_setupCancel, setup))
+            {
+                _setupCancel = null;
+            }
+            setup.Dispose();
             thisSetup.SetResult();
         }
     }
@@ -475,8 +494,9 @@ public sealed class TunnelsManager : ObservableObject
     /// Detach the active session from the UI immediately, then have the service
     /// tear it down. The returned task completes when all the work begun so far
     /// has finished: this teardown (<c>ezvpn_stop</c> removes routes/adapter
-    /// and can take a few seconds), an earlier one still running, and a setup
-    /// still in progress, whose tunnel is stopped when its start returns.
+    /// and can take a few seconds) and an earlier one still running. A setup
+    /// still in progress is given up at once: its connection is closed, and
+    /// the service stops what it had begun on its own.
     /// Await it when teardown must complete before the next step (switching
     /// tunnels, app exit); fire-and-forget otherwise.
     /// </summary>
@@ -493,8 +513,8 @@ public sealed class TunnelsManager : ObservableObject
 
     /// <summary>
     /// For the app's exit: refuse every connect from now on, disconnect, and
-    /// complete once the service has finished — the teardown, and a setup still
-    /// in progress. The UI thread keeps pumping meanwhile. An exit that skips
+    /// complete once the service has finished the teardown (a setup still in
+    /// progress is given up). The UI thread keeps pumping meanwhile. An exit that skips
     /// this still leaves nothing behind: the service stops a tunnel as soon as
     /// the app that started it is gone.
     /// </summary>
@@ -523,8 +543,9 @@ public sealed class TunnelsManager : ObservableObject
         OnPropertyChanged(nameof(Active));
         previous?.SetDisconnected();
 
-        // A tunnel still in setup is cancelled too: the generation bump above
-        // makes its start stop the tunnel when it returns.
+        // A tunnel still in setup is cancelled too: its start is given up, and
+        // the generation bump above disowns one that has just returned.
+        _setupCancel?.Cancel();
         var pending = _pending;
         _pending = null;
         pending?.SetDisconnected();

@@ -215,22 +215,110 @@ public class ServiceIpcTests
     [Fact]
     public async Task ConnectionThatNeverSaysHello_IsHungUpOn()
     {
-        await using var service = await Service.StartAsync(helloWait: TimeSpan.FromMilliseconds(200));
+        await using var service = await Service.StartAsync(idleWait: TimeSpan.FromMilliseconds(200));
 
         await service.Served.WaitAsync(Patience);
     }
 
     [Fact]
-    public async Task ConnectionThatSaidHello_OutlivesTheHelloDeadline()
+    public async Task ConnectionThatSaysHello_AndStartsNothing_IsHungUpOn()
     {
-        var helloWait = TimeSpan.FromMilliseconds(200);
-        await using var service = await Service.StartAsync(helloWait: helloWait);
+        await using var service = await Service.StartAsync(idleWait: TimeSpan.FromMilliseconds(500));
+
+        await service.SendRawAsync($$"""{"id":1,"op":"hello","ipc":{{ServicePipe.ProtocolVersion}}}""");
+        Assert.Contains("\"ok\":true", await service.ReadRawAsync());
+
+        await service.Served.WaitAsync(Patience);
+        Assert.Empty(service.Core.Configs);
+    }
+
+    [Fact]
+    public async Task ConnectionWhoseTunnelWasStopped_IsHungUpOn()
+    {
+        await using var service = await Service.StartAsync(idleWait: TimeSpan.FromMilliseconds(500));
+
+        await service.SendRawAsync($$"""{"id":1,"op":"hello","ipc":{{ServicePipe.ProtocolVersion}}}""");
+        Assert.Contains("\"ok\":true", await service.ReadRawAsync());
+        await service.SendRawAsync("""{"id":2,"op":"start","name":"work","config":"{}"}""");
+        Assert.Contains("\"ok\":true", await service.ReadRawAsync());
+        await service.SendRawAsync("""{"id":3,"op":"stop"}""");
+        Assert.Contains("\"ok\":true", await service.ReadRawAsync());
+
+        await service.Served.WaitAsync(Patience);
+        Assert.Equal(1, service.Core.Tunnel!.Disposals);
+    }
+
+    [Fact]
+    public async Task ConnectionWithATunnel_OutlivesTheIdleDeadline()
+    {
+        var idleWait = TimeSpan.FromMilliseconds(500);
+        await using var service = await Service.StartAsync(idleWait: idleWait);
 
         await using var tunnel = await ServiceTunnel.StartAsync(service.Client, "work", Config, _ => { }).WaitAsync(Patience);
-        await Task.Delay(helloWait * 3);
+        await Task.Delay(idleWait * 3);
 
         Assert.True((await tunnel.TryGetStatusAsync().WaitAsync(Patience))?.IsConnected);
         Assert.False(service.Served.IsCompleted);
+    }
+
+    [Fact]
+    public async Task StartThatWaitsForTheTunnelSlot_OutlivesTheIdleDeadline()
+    {
+        var gate = new TunnelGate();
+        var idleWait = TimeSpan.FromMilliseconds(500);
+        await using var first = await Service.StartAsync(gate);
+        await using var second = await Service.StartAsync(gate, idleWait: idleWait);
+        var held = await ServiceTunnel.StartAsync(first.Client, "work", Config, _ => { }).WaitAsync(Patience);
+
+        var starting = ServiceTunnel.StartAsync(second.Client, "home", Config, _ => { });
+        await Task.Delay(idleWait * 3);
+        await held.DisposeAsync().AsTask().WaitAsync(Patience);
+
+        await using var next = await starting.WaitAsync(Patience);
+        Assert.Single(second.Core.Configs);
+    }
+
+    [Fact]
+    public async Task CancelledStart_ClosesTheConnection_AndTheServiceStopsWhatItBegan()
+    {
+        var gate = new TunnelGate();
+        await using var first = await Service.StartAsync(gate);
+        await using var second = await Service.StartAsync(gate);
+        await using var held = await ServiceTunnel.StartAsync(first.Client, "work", Config, _ => { }).WaitAsync(Patience);
+
+        // The second start is waiting for the first tunnel when its caller gives up.
+        using var cancel = new CancellationTokenSource();
+        var starting = ServiceTunnel.StartAsync(second.Client, "home", Config, _ => { }, cancel.Token);
+        await Task.Delay(200);
+        cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => starting.WaitAsync(Patience));
+        // Its connection is closed, so the service is done with it once the
+        // first tunnel lets the abandoned start run its course.
+        await held.DisposeAsync().AsTask().WaitAsync(Patience);
+        await second.Served.WaitAsync(Patience);
+        // Nothing of it is left: no tunnel was started for it, or the one that
+        // was has been stopped.
+        Assert.True(second.Core.Tunnel is null || second.Core.Tunnel.Disposals == 1);
+        Assert.True(await gate.EnterForTestAsync());
+    }
+
+    [Fact]
+    public async Task CancelledStart_DoesNotWaitForAServiceThatNeverAnswers()
+    {
+        // A pipe whose other end reads nothing and says nothing.
+        var name = "ezvpn-test-" + Guid.NewGuid().ToString("N");
+        await using var server = new NamedPipeServerStream(
+            name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var accepted = server.WaitForConnectionAsync();
+        await client.ConnectAsync((int)Patience.TotalMilliseconds);
+        await accepted.WaitAsync(Patience);
+
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        // Well inside the 5 s the hello is given.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => ServiceTunnel.StartAsync(client, "work", Config, _ => { }, cancel.Token).WaitAsync(TimeSpan.FromSeconds(3)));
     }
 
     [Fact]
@@ -404,7 +492,7 @@ public class ServiceIpcTests
         public Task Served { get; private set; } = Task.CompletedTask;
 
         public static async Task<Service> StartAsync(
-            TunnelGate? gate = null, TimeSpan? gateWait = null, TimeSpan? helloWait = null)
+            TunnelGate? gate = null, TimeSpan? gateWait = null, TimeSpan? idleWait = null)
         {
             var name = "ezvpn-test-" + Guid.NewGuid().ToString("N");
             var server = new NamedPipeServerStream(
@@ -416,7 +504,7 @@ public class ServiceIpcTests
 
             var service = new Service(server, client, gate ?? new TunnelGate());
             service.Served = new ServiceConnection(
-                server, service.Core.Start, service.Gate, "v9.9.9", service.Log.Enqueue, gateWait, helloWait)
+                server, service.Core.Start, service.Gate, "v9.9.9", service.Log.Enqueue, gateWait, idleWait)
                 .RunAsync(service._stopping.Token);
             return service;
         }

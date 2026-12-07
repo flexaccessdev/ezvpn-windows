@@ -43,9 +43,12 @@ internal sealed class ServiceRuntime
     {
         // A service starts in System32; the native DLLs are beside the executable.
         Environment.CurrentDirectory = AppContext.BaseDirectory;
-        // First, and not optional: the core keeps its lock files there, so no
-        // tunnel may start while someone else could still plant something in it.
+        // First, and not optional: the core keeps its lock files there (told
+        // so just below; by default it would use the command-line client's
+        // directory), so no tunnel may start in a directory someone else made.
         ServiceDataDirectory.Secure();
+        Environment.SetEnvironmentVariable(
+            ServiceDataDirectory.RuntimeDirectoryVariable, ServiceDataDirectory.FullPath);
         // The log is best effort from here.
         ServiceLog.Start();
         try

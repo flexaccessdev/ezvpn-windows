@@ -8,7 +8,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Ezvpn.Service;
 
 /// <summary>
-/// The service's log file, <c>%ProgramData%\ezvpn\ezvpn.log</c>: the Rust core's
+/// The service's log file, <c>%ProgramData%\ezvpn-service\ezvpn.log</c>: the Rust core's
 /// log and the service's own connect/disconnect timings, one line each, every
 /// line stamped to the millisecond when it is logged. The directory is the
 /// service's alone to write (<see cref="ServiceDataDirectory"/>); every user

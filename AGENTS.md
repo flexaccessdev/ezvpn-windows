@@ -38,28 +38,38 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   pipe ACL (`ServicePipeEndpoint.CreateSecurity`) grants interactive users
   read/write but **not** create-instance (never grant generic write on the
   pipe: it includes creating a server instance); everything a client sends is
-  untrusted (bounded lines, bounded queues, at most 16 connections, a deadline
-  for the `hello`); the config goes to the core unchanged, and nothing in the
-  protocol may ever name a program or file for the service to run or write.
-  The service owns `%ProgramData%\ezvpn` (`ServiceDataDirectory`:
-  SYSTEM/Administrators write, users read) and takes it and its contents over
-  before anything else; if it can't, or finds a link there, it does not start
-  (the core keeps its lock files there). The app in turn gives every request a
-  deadline (`ServiceTunnel`), so a service that stops answering can't hold a
-  connect, a disconnect or the exit for ever.
+  untrusted (bounded lines, bounded queues, at most 16 connections, and a
+  connection with no tunnel and no start under way is hung up on after 10 s);
+  the config goes to the core unchanged, and nothing in the protocol may ever
+  name a program or file for the service to run or write.
+  The service's data is `%ProgramData%\ezvpn-service` (`ServiceDataDirectory`:
+  SYSTEM/Administrators write, users read), which it creates itself and points
+  the core's lock files at (`EZVPN_RUNTIME_DIR`). A folder of that name that
+  isn't exactly as the service makes it is **refused, never repaired**: the
+  service does not start. It never touches `%ProgramData%\ezvpn`, which is the
+  `ezvpn` CLI's (its config and keys) — the app and the CLI share nothing.
+  The app in turn gives every request a deadline (`ServiceTunnel`), so a
+  service that stops answering can't hold a connect, a disconnect or the exit
+  for ever, and a start the user gave up on (Cancel, another profile, Quit) is
+  cancelled by closing its connection: the service stops what it had begun,
+  and the next start waits its turn there (`TunnelGate`, up to 30 s).
 - The app is installed, not portable: the MSI is the only supported way to get
-  it, and it gives the install folder its own access rules (administrators
-  write, users read) wherever that folder is, because the service runs from it
+  it, and it installs to `%ProgramFiles%\ezvpn` only — no folder page, and the
+  directory's Id (`InstallFolder`) is deliberately not an upper-case public
+  property, so `msiexec` can't move it — because the service runs from there
   as LocalSystem. A copy the MSI didn't install (a dev build, the publish
   output) installs the service with `Ezvpn.Service.exe install` — the app's
   "Set up service" button runs it elevated — which **copies** the build to
   `%ProgramFiles%\ezvpn-service` and registers the service from the copy,
-  never from the folder it was run in (a user may be able to write there). The
-  app flags a service of another version. `Ezvpn.Service.exe run` serves from
-  a console instead.
+  never from the folder it was run in (a user may be able to write there); the
+  service already installed keeps running until the copy is complete and is
+  put back if the new one doesn't start. The app flags a service of another
+  version (it can't tell a rebuild of the same version: run the install from
+  an administrator terminal). `Ezvpn.Service.exe run` serves from a console
+  instead.
 - `ServiceLog` (in the service) points the process's stderr (where
   `ezvpn_init_logging` writes) at a pipe and copies each line into
-  `%ProgramData%\ezvpn\ezvpn.log`, stamped to the millisecond on arrival,
+  `%ProgramData%\ezvpn-service\ezvpn.log`, stamped to the millisecond on arrival,
   beside the service's own connect/stop timings. Read it first when a connect
   is slow. The app itself keeps no log beyond
   `%LOCALAPPDATA%\ezvpn\startup-error.log`.

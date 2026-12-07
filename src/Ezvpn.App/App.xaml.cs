@@ -84,7 +84,7 @@ public partial class App : Application
 
     /// <summary>
     /// Best-effort append to <c>%LOCALAPPDATA%\ezvpn\startup-error.log</c>. (The
-    /// tunnel's own log is the service's, <c>%ProgramData%\ezvpn\ezvpn.log</c>.)
+    /// tunnel's own log is the service's, <c>%ProgramData%\ezvpn-service\ezvpn.log</c>.)
     /// </summary>
     private static void TryLog(string caption, string detail)
     {

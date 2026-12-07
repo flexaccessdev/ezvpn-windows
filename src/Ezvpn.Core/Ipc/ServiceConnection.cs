@@ -54,7 +54,11 @@ public sealed class ServiceConnection
     private readonly string _version;
     private readonly Action<string> _log;
     private readonly TimeSpan _gateWait;
-    private readonly TimeSpan _helloWait;
+    private readonly TimeSpan _idleWait;
+    // Cancels the read loop when the connection has gone too long without a tunnel.
+    private CancellationTokenSource? _idle;
+    // Start requests accepted and not yet answered.
+    private int _starts;
     private readonly Channel<byte[]> _outbound = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(OutboundCapacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
 
@@ -65,6 +69,8 @@ public sealed class ServiceConnection
     private ITunnel? _tunnel;
     private bool _holdsGate;
     private bool _greeted;
+    // The read loop is over: the app hung up, or is being hung up on.
+    private volatile bool _closed;
     private int _queuedLifecycle;
     private int _queries;
     // Every start/stop dispatched so far, and every query: none of them faults.
@@ -77,18 +83,21 @@ public sealed class ServiceConnection
     /// <param name="version">The service's version, told to the app in the <c>hello</c> reply.</param>
     /// <param name="log">Takes one log line; must not block.</param>
     /// <param name="gateWait">How long a start waits for another connection's tunnel to finish tearing down.</param>
-    /// <param name="helloWait">How long a new connection has to send its <c>hello</c>.</param>
+    /// <param name="idleWait">How long a connection may stay open with no tunnel and no start under way.</param>
     public ServiceConnection(
         Stream stream, TunnelStarter start, TunnelGate gate, string version, Action<string> log,
-        TimeSpan? gateWait = null, TimeSpan? helloWait = null)
+        TimeSpan? gateWait = null, TimeSpan? idleWait = null)
     {
         _stream = stream;
         _start = start;
         _gate = gate;
         _version = version;
         _log = log;
-        _gateWait = gateWait ?? TimeSpan.FromSeconds(15);
-        _helloWait = helloWait ?? TimeSpan.FromSeconds(10);
+        // Long enough for a start the app gave up on to finish and be torn
+        // down: the core takes up to 13 s to bring its endpoint online, and
+        // its stop a few more.
+        _gateWait = gateWait ?? TimeSpan.FromSeconds(30);
+        _idleWait = idleWait ?? TimeSpan.FromSeconds(10);
     }
 
     /// <summary>
@@ -99,15 +108,18 @@ public sealed class ServiceConnection
     public async Task RunAsync(CancellationToken cancel)
     {
         var writer = Task.Run(WriteLoopAsync, CancellationToken.None);
+        // The app asks for its tunnel the moment it connects, and closes the
+        // connection when the tunnel is stopped. One that sits there with no
+        // tunnel (never greets, greets and stops, starts none after a stop)
+        // is hung up on, so it can't hold one of the service's connections
+        // for nothing.
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        _idle = idle;
+        UpdateIdle();
         try
         {
-            // The app says hello the moment it connects. A connection that
-            // doesn't is hung up on, so it can't hold one of the service's
-            // connections for nothing.
-            using var hello = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-            hello.CancelAfter(_helloWait);
             var reader = new LineReader(_stream, MaxRequestBytes);
-            while (await reader.ReadLineAsync(_greeted ? cancel : hello.Token).ConfigureAwait(false) is { } line)
+            while (await reader.ReadLineAsync(idle.Token).ConfigureAwait(false) is { } line)
             {
                 if (!await HandleAsync(line, cancel).ConfigureAwait(false))
                 {
@@ -118,13 +130,14 @@ public sealed class ServiceConnection
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException
             or InvalidDataException or ChannelClosedException)
         {
-            // The app went away, sent an oversized line or no hello, or the
-            // service is stopping.
+            // The app went away, sent an oversized line or asked for no
+            // tunnel, or the service is stopping.
         }
         catch (Exception ex)
         {
             _log($"connection failed: {ex}");
         }
+        _closed = true;
 
         try
         {
@@ -187,6 +200,15 @@ public sealed class ServiceConnection
                     Interlocked.Decrement(ref _queuedLifecycle);
                     await ReplyAsync(Failure(request.Id, "Too many requests are waiting."), cancel).ConfigureAwait(false);
                     return true;
+                }
+                if (op == IpcMessage.OpStart)
+                {
+                    // Not idle until the start has failed or its tunnel is stopped.
+                    lock (_sync)
+                    {
+                        _starts++;
+                    }
+                    UpdateIdle();
                 }
                 var lifecycle = Task.Run(
                     () => op == IpcMessage.OpStart ? StartAsync(request) : StopAsync(request), CancellationToken.None);
@@ -258,6 +280,13 @@ public sealed class ServiceConnection
                 Post(Failure(request.Id, "Another ezvpn session on this PC has the tunnel. Disconnect it there first."));
                 return;
             }
+            if (_closed)
+            {
+                // The app gave up while this waited its turn: there is nobody
+                // to start a tunnel for.
+                _gate.Exit();
+                return;
+            }
             _holdsGate = true;
 
             var name = Clean(request.Name ?? "", 100);
@@ -300,6 +329,11 @@ public sealed class ServiceConnection
         }
         finally
         {
+            lock (_sync)
+            {
+                _starts--;
+            }
+            UpdateIdle();
             _lifecycle.Release();
             Interlocked.Decrement(ref _queuedLifecycle);
         }
@@ -361,6 +395,7 @@ public sealed class ServiceConnection
                 }
                 await queries.ConfigureAwait(false);
                 _log($"ezvpn_stop took {clock.ElapsedMilliseconds} ms");
+                UpdateIdle();
             }
             if (_holdsGate)
             {
@@ -371,6 +406,26 @@ public sealed class ServiceConnection
         finally
         {
             _lifecycle.Release();
+        }
+    }
+
+    /// <summary>
+    /// Start the countdown that ends a connection with no tunnel and no start
+    /// under way, or stop it when there is one. Called when either changes: a
+    /// stop with no tunnel to stop, or a status request, does not restart it.
+    /// </summary>
+    private void UpdateIdle()
+    {
+        lock (_sync)
+        {
+            try
+            {
+                _idle?.CancelAfter(_tunnel is null && _starts == 0 ? _idleWait : Timeout.InfiniteTimeSpan);
+            }
+            catch (ObjectDisposedException)
+            {
+                // The connection is already over.
+            }
         }
     }
 
