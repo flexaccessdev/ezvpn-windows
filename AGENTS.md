@@ -51,7 +51,7 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   beside the service's own connect/stop timings. Read it first when a connect
   is slow. The app itself keeps no log beyond
   `%LOCALAPPDATA%\ezvpn\startup-error.log`.
-- `Ezvpn.Core` is `net8.0` and pure (unit-tested). `Ezvpn.App` is
+- `Ezvpn.Core` is `net10.0` and pure (unit-tested). `Ezvpn.App` is
   `net10.0-windows…` WinUI 3, needs a RID to build (defaults to `win-x64`);
   `Ezvpn.Service` is a `net10.0-windows` console exe with the same default RID.
 - Build the whole solution with `dotnet build ezvpn-windows.slnx` (no `-r` — the

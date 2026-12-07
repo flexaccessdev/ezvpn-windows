@@ -69,7 +69,7 @@ try {
     Invoke-WebRequest 'https://dot.net/v1/dotnet-install.ps1' -OutFile $Installer -UseBasicParsing
 
     # --- .NET 10 SDK -------------------------------------------------------
-    # Builds everything: Ezvpn.Core (net8.0), Ezvpn.App (net10.0-windows…,
+    # Builds everything: Ezvpn.Core (net10.0), Ezvpn.App (net10.0-windows…,
     # WinUI 3) and the WiX 5 installer project. WinUI needs no VS workload —
     # the Windows App SDK and the Windows SDK ref pack both come from NuGet.
     # dotnet-install.ps1 is a PowerShell script, not an .exe: it reports failure
@@ -82,19 +82,6 @@ try {
         Log 'installing .NET 10 SDK (long)'
         & $Installer -Channel '10.0' -InstallDir $DotnetRoot -NoPath
         if (-not (Test-DotnetComponent 'sdk\10.*')) { throw "dotnet-install left no 10.x SDK under $DotnetRoot" }
-    }
-
-    # --- .NET 8 runtime ----------------------------------------------------
-    # The Core tests target net8.0, so `dotnet test` needs the 8 runtime to
-    # *run* them — the 10 SDK alone builds them and then refuses to launch.
-    # windows-latest preinstalls it, which is exactly the shape of a
-    # works-on-CI-only difference, so install it here too.
-    if (Test-DotnetComponent 'shared\Microsoft.NETCore.App\8.*') {
-        Log '.NET 8 runtime already present, skipping'
-    } else {
-        Log 'installing .NET 8 runtime'
-        & $Installer -Channel '8.0' -Runtime 'dotnet' -InstallDir $DotnetRoot -NoPath
-        if (-not (Test-DotnetComponent 'shared\Microsoft.NETCore.App\8.*')) { throw "dotnet-install left no 8.x runtime under $DotnetRoot" }
     }
 
     # --- Machine-wide dotnet environment -----------------------------------

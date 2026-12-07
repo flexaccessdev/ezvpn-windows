@@ -67,10 +67,8 @@ public static class ServicePipeEndpoint
     /// </summary>
     public static async Task<Stream> ConnectAsync(string name, TimeSpan timeout)
     {
-        // Exactly the rights the interactive rule grants (a generic-write open
-        // would ask for create-instance too, and be refused), and at
-        // identification level: the service may see who is calling but can
-        // never act as them.
+        // No more than the interactive rule grants, and at identification
+        // level: the service may see who is calling but can never act as them.
         var pipe = new NamedPipeClientStream(
             ".",
             name,

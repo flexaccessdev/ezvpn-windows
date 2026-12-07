@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Pipes;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -206,6 +207,9 @@ public class ServiceIpcTests
     }
 
     [Fact]
+    // The attribute is for the platform analyzer, which doesn't see the guard
+    // below from inside a lambda; the guard is what keeps this a no-op elsewhere.
+    [SupportedOSPlatform("windows")]
     public void PipeSecurity_LetsInteractiveUsersConnect_ButNotServeThePipe()
     {
         if (!OperatingSystem.IsWindows())
@@ -256,6 +260,9 @@ public class ServiceIpcTests
     }
 
     [Fact]
+    // The attribute is for the platform analyzer, which doesn't see the guard
+    // below from inside a lambda; the guard is what keeps this a no-op elsewhere.
+    [SupportedOSPlatform("windows")]
     public async Task Connect_ToAPipeNobodyServes_SaysTheServiceIsNotRunning()
     {
         if (!OperatingSystem.IsWindows())

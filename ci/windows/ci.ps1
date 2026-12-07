@@ -50,8 +50,6 @@ if ($env:NUGET_PACKAGES) { Write-Host "   NUGET_PACKAGES=$env:NUGET_PACKAGES" }
 # solution compiles and the Core tests run without them.
 Invoke-Step 'Build solution' @('build', 'ezvpn-windows.slnx', '-c', 'Release')
 
-# net8.0 test project: this is the step that needs the .NET 8 runtime, not just
-# the 10 SDK.
 Invoke-Step 'Test' @('test', 'tests\Ezvpn.Core.Tests\Ezvpn.Core.Tests.csproj', '-c', 'Release', '--no-build')
 
 # Publish is where native.targets *requires* both DLLs (pinned ezvpn release +
