@@ -2,13 +2,14 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="Ezvpn.App" />
 
-  <!-- Creating the wintun adapter and editing the routing table require
-       Administrator. The whole GUI runs elevated (single-elevated-process model);
-       a UAC prompt appears at launch. -->
+  <!-- The app runs as the user who started it: no UAC prompt at launch. What
+       needs Administrator (the wintun adapter, the routing table) is done by
+       the tunnel service, Ezvpn.Service.exe, which the app reaches over a
+       named pipe. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

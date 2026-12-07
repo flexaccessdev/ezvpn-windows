@@ -5,14 +5,15 @@
        EzvpnCoreVersion): re-pinning the DLL with scripts\bump-dll.ps1 does not
        touch this, and bumping this does not change which DLL ships. Bump it
        before every release: the release workflow tags v<this version> and
-       refuses to reuse an existing tag. It is stamped into the Ezvpn.App assembly
+       refuses to reuse an existing tag. It is stamped into the Ezvpn.App and
+       Ezvpn.Service assemblies
        (shown in the main window + tray menu, see AppInfo) and used as the MSI's
        Add/Remove Programs "DisplayVersion" (ARPDISPLAYVERSION); overridable from
        CI. NOTE: this is NOT the MSI ProductVersion — that stays a monotonically
        increasing build-timestamp value so MajorUpgrade keeps working (see
        installer/Ezvpn.Installer.wixproj and .github/workflows/release.yml). -->
   <PropertyGroup>
-    <EzvpnAppVersion Condition="'$(EzvpnAppVersion)' == ''">0.0.24</EzvpnAppVersion>
+    <EzvpnAppVersion Condition="'$(EzvpnAppVersion)' == ''">0.0.25</EzvpnAppVersion>
   </PropertyGroup>
 
 </Project>

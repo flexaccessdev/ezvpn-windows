@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
   <!--
     Per-machine MSI for the ezvpn Windows GUI. Bundles the self-contained
-    WinUI 3 app (published into $(var.PublishDir)) together with the native
-    ezvpn.dll and wintun.dll that were staged there. Unsigned by design
-    (development-signed personal use, matching the Apple app).
+    WinUI 3 app (published into $(var.PublishDir)) together with the tunnel
+    service (Ezvpn.Service.exe, published there with it) and the native
+    ezvpn.dll and wintun.dll that were staged there, and registers the service.
+    Installing is the one step that needs an administrator: the app itself
+    then runs unelevated. Unsigned by design (development-signed personal use,
+    matching the Apple app).
   -->
   <Package
       Name="ezvpn"
@@ -25,23 +29,62 @@
          what the app displays in its window and tray menu. -->
     <Property Id="ARPDISPLAYVERSION" Value="$(var.DisplayVersion)" />
 
-    <!-- Install wizard: Welcome -> License -> Install folder -> Ready ->
-         Progress -> Finish. WixUI_InstallDir lets the user change the folder;
-         WIXUI_INSTALLDIR names the directory it edits. -->
-    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <!-- Install wizard: Welcome/License -> Progress -> Finish. There is no
+         folder page, and the install directory's Id is not a public property
+         (those are all upper case), so nothing on the msiexec command line can
+         move it either: the service runs as LocalSystem from this folder, and
+         %ProgramFiles% is where every folder on the way down to it can be
+         changed only by administrators. -->
+    <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
 
-    <!-- Install into %ProgramFiles%\ezvpn. -->
+    <!-- Install into %ProgramFiles%\ezvpn, always. -->
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="ezvpn" />
+      <Directory Id="InstallFolder" Name="ezvpn" />
     </StandardDirectory>
 
     <Feature Id="Main" Title="ezvpn" Level="1">
       <!-- Auto-harvest the whole publish output (app + WindowsAppRuntime +
-           ezvpn.dll + wintun.dll) into INSTALLFOLDER. -->
-      <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**" />
+           ezvpn.dll + wintun.dll) into InstallFolder, except the service's
+           executable: a service is registered from the component whose key
+           path is its executable, so that one is authored by hand below. -->
+      <Files Directory="InstallFolder" Include="$(var.PublishDir)\**">
+        <Exclude Files="$(var.PublishDir)\Ezvpn.Service.exe" />
+      </Files>
+      <ComponentRef Id="TunnelService" />
       <ComponentGroupRef Id="ShortcutComponents" />
     </Feature>
+
+    <!-- The tunnel service: LocalSystem, started at boot and right after the
+         install, stopped before its files are replaced or removed. It runs the
+         tunnel for the unelevated app, which reaches it over a named pipe.
+         The name is ServicePipe.ServiceName in Ezvpn.Core; `Ezvpn.Service.exe
+         install` registers the same service for a copy this MSI didn't install. -->
+    <Component Id="TunnelService" Directory="InstallFolder" Guid="c1d6a7e4-5b0f-4c59-9d3e-7f2a8b6c4e91">
+      <File Id="TunnelServiceExe" Source="$(var.PublishDir)\Ezvpn.Service.exe" KeyPath="yes" />
+      <ServiceInstall Id="TunnelServiceInstall"
+                      Name="EzvpnService"
+                      DisplayName="ezvpn tunnel service"
+                      Description="Runs the VPN tunnel for the ezvpn app: creates the network adapter and the routes when the app connects."
+                      Type="ownProcess"
+                      Start="auto"
+                      ErrorControl="normal"
+                      Account="LocalSystem">
+        <!-- Restart after a crash (the core aborts the process on a panic), so
+             the next Connect finds the service again. -->
+        <util:ServiceConfig FirstFailureActionType="restart"
+                            SecondFailureActionType="restart"
+                            ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="5"
+                            ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="TunnelServiceControl"
+                      Name="EzvpnService"
+                      Start="install"
+                      Stop="both"
+                      Remove="uninstall"
+                      Wait="yes" />
+    </Component>
 
     <!-- Start-menu shortcut. -->
     <ComponentGroup Id="ShortcutComponents">
@@ -49,8 +92,8 @@
         <Shortcut Id="EzvpnShortcut"
                   Name="ezvpn"
                   Description="ezvpn VPN client"
-                  Target="[INSTALLFOLDER]Ezvpn.App.exe"
-                  WorkingDirectory="INSTALLFOLDER" />
+                  Target="[InstallFolder]Ezvpn.App.exe"
+                  WorkingDirectory="InstallFolder" />
         <!-- Non-advertised shortcut in the (per-user) Start Menu: WiX/ICE
              (ICE38/ICE43/ICE57) require this component's KeyPath to be an HKCU
              registry value, even in a perMachine package. -->

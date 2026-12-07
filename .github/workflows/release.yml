@@ -67,6 +67,10 @@ jobs:
           # Sanity: native.targets must have staged both DLLs into the publish output.
           if (-not (Test-Path publish/ezvpn.dll)) { throw "ezvpn.dll missing from publish" }
           if (-not (Test-Path publish/wintun.dll)) { throw "wintun.dll missing from publish" }
+          # The tunnel service ships in the app's directory (Ezvpn.App references its project).
+          foreach ($file in 'Ezvpn.Service.exe', 'Ezvpn.Service.dll', 'Ezvpn.Service.runtimeconfig.json') {
+            if (-not (Test-Path "publish/$file")) { throw "$file missing from publish" }
+          }
 
       - name: Build MSI
         shell: pwsh

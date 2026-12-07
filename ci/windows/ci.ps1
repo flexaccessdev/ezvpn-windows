@@ -1,7 +1,6 @@
 # The steps from .github/workflows/windows-ci.yml, in the same order, with the
-# same flags (the MSI only with -Msi, see below). When this file and that
-# workflow disagree, the workflow is right and this is stale — it exists to say
-# what CI will say before CI is asked.
+# same flags. When this file and that workflow disagree, the workflow is right
+# and this is stale — it exists to say what CI will say before CI is asked.
 #
 # This runs natively on whatever Windows machine it is invoked on: the CI VM
 # (see ci\windows\remote.ps1) or a dev box. It installs nothing and changes no
@@ -10,11 +9,6 @@
 # Windows PowerShell 5.1 does not fail on a non-zero exit from a native
 # command, whatever $ErrorActionPreference says, so every step checks
 # $LASTEXITCODE by hand.
-#
-# A run stops after publish unless -Msi is given: the app is meant to be
-# portable, so the self-contained publish is what a change has to keep working.
-# Only a change to the installer or what it packages needs the MSI step.
-param([switch] $Msi)
 $ErrorActionPreference = 'Stop'
 
 # Invoked over ssh the working directory is the login user's home, not the
@@ -50,8 +44,6 @@ if ($env:NUGET_PACKAGES) { Write-Host "   NUGET_PACKAGES=$env:NUGET_PACKAGES" }
 # solution compiles and the Core tests run without them.
 Invoke-Step 'Build solution' @('build', 'ezvpn-windows.slnx', '-c', 'Release')
 
-# net8.0 test project: this is the step that needs the .NET 8 runtime, not just
-# the 10 SDK.
 Invoke-Step 'Test' @('test', 'tests\Ezvpn.Core.Tests\Ezvpn.Core.Tests.csproj', '-c', 'Release', '--no-build')
 
 # Publish is where native.targets *requires* both DLLs (pinned ezvpn release +
@@ -60,22 +52,20 @@ Invoke-Step 'Test' @('test', 'tests\Ezvpn.Core.Tests\Ezvpn.Core.Tests.csproj', '
 Invoke-Step 'Publish app (self-contained)' `
     @('publish', 'src\Ezvpn.App\Ezvpn.App.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', '-o', 'publish')
 
-foreach ($dll in 'ezvpn.dll', 'wintun.dll') {
-    if (-not (Test-Path (Join-Path $Root "publish\$dll"))) {
+# The tunnel service ships in the app's directory: Ezvpn.App references its
+# project, and the executable is useless without its .dll and runtime config.
+foreach ($file in 'ezvpn.dll', 'wintun.dll',
+                  'Ezvpn.Service.exe', 'Ezvpn.Service.dll', 'Ezvpn.Service.runtimeconfig.json') {
+    if (-not (Test-Path (Join-Path $Root "publish\$file"))) {
         Write-Host ''
-        Write-Host "FAILED: $dll missing from publish"
+        Write-Host "FAILED: $file missing from publish"
         exit 1
     }
 }
 
-if (-not $Msi) {
-    Write-Host ''
-    Write-Host 'all steps passed (MSI not built: pass -Msi to build it)'
-    exit 0
-}
-
-# Must stay in step with release.yml and the MSI step of windows-ci.yml, or
-# this stops building what users download. ProductVersion is left at the
+# The MSI is how the app is installed (it registers the tunnel service), so
+# every run builds it. Must stay in step with release.yml and the MSI step of
+# windows-ci.yml, or this stops building what users download. ProductVersion is left at the
 # project default: nothing is released from here, so the upgrade-comparison
 # value does not matter.
 Invoke-Step 'Build MSI' `

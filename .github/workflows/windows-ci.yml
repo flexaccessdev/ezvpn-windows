@@ -40,15 +40,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 10.0 builds everything; the 8.0 runtime is what actually *runs* the
-      # net8.0 Core tests. windows-latest happens to preinstall it, but the CI
-      # VM does not, so ask for it explicitly and keep the two machines equal.
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
+          dotnet-version: "10.0.x"
 
       # The native ezvpn.dll / wintun.dll are only needed at RUNTIME, so the
       # solution compiles and the Core tests run without them.
@@ -68,6 +63,10 @@ jobs:
           dotnet publish src/Ezvpn.App/Ezvpn.App.csproj -c Release -r win-x64 --self-contained -o publish
           if (-not (Test-Path publish/ezvpn.dll)) { throw "ezvpn.dll missing from publish" }
           if (-not (Test-Path publish/wintun.dll)) { throw "wintun.dll missing from publish" }
+          # The tunnel service ships in the app's directory (Ezvpn.App references its project).
+          foreach ($file in 'Ezvpn.Service.exe', 'Ezvpn.Service.dll', 'Ezvpn.Service.runtimeconfig.json') {
+            if (-not (Test-Path "publish/$file")) { throw "$file missing from publish" }
+          }
 
       # Must stay in step with release.yml, or CI stops building what users
       # actually download. ProductVersion is left at the project default here —

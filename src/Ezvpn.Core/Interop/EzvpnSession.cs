@@ -32,9 +32,11 @@ public sealed record EzvpnEvent(EzvpnEventKind Kind, string? Message);
 
 /// <summary>
 /// Managed wrapper over the <c>ezvpn.dll</c> C FFI. A live session owns the
-/// tunnel; <see cref="Dispose"/> stops it (and waits for teardown).
+/// tunnel; <see cref="Dispose"/> stops it (and waits for teardown). The host
+/// process must be elevated: it is the tunnel service (<c>Ezvpn.Service</c>),
+/// which the app reaches through <see cref="Ipc.ServiceTunnel"/>.
 /// </summary>
-public sealed class EzvpnSession : IDisposable
+public sealed class EzvpnSession : Ipc.ITunnel
 {
     private const int MaxStatusBytes = 1 << 20; // 1 MiB ceiling for a snapshot.
 

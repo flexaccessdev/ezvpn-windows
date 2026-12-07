@@ -5,15 +5,17 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace Ezvpn.App.Services;
+namespace Ezvpn.Service;
 
 /// <summary>
-/// The app's log file, <c>%ProgramData%\ezvpn\ezvpn.log</c>: the Rust core's log
-/// and the app's own connect/disconnect timings, one line each, every line
-/// stamped to the millisecond when it is logged.
+/// The service's log file, <c>%ProgramData%\ezvpn-service\ezvpn.log</c>: the Rust core's
+/// log and the service's own connect/disconnect timings, one line each, every
+/// line stamped to the millisecond when it is logged. The directory is the
+/// service's alone to write (<see cref="ServiceDataDirectory"/>); every user
+/// can read it.
 ///
-/// The core logs to stderr (<c>ezvpn_init_logging</c>), which a windowed process
-/// does not have. <see cref="Start"/> points stderr at a pipe whose lines are
+/// The core logs to stderr (<c>ezvpn_init_logging</c>), which a service does
+/// not have. <see cref="Start"/> points stderr at a pipe whose lines are
 /// copied into the file, stamped on arrival: the core's own timestamps are to
 /// the second, and it writes each record in one call, so the arrival time is
 /// the time it logged. Rust looks the stderr handle up on every write, so the
@@ -28,13 +30,13 @@ namespace Ezvpn.App.Services;
 /// before the process exits.
 ///
 /// The previous run's file is kept as <c>ezvpn.log.1</c>, as is the file
-/// whenever it passes <see cref="MaxBytes"/>. Logging never fails the app: a
+/// whenever it passes <see cref="MaxBytes"/>. Logging never fails the service: a
 /// file that cannot be renamed (a reader holds it without delete sharing, as
 /// <c>Get-Content -Wait</c> does) keeps growing until a retry renames it, and
 /// one that cannot be opened or written drops lines until a retry reopens it;
 /// retries come every <see cref="RetryDelay"/>.
 /// </summary>
-internal static partial class AppLog
+internal static partial class ServiceLog
 {
     private const int StdErrorHandle = -12;
     private const long MaxBytes = 10 * 1024 * 1024;
@@ -59,25 +61,22 @@ internal static partial class AppLog
     // A rename that failed, tried again at the retry whatever the file's size.
     private static bool _rotatePending;
 
-    public static string FilePath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "ezvpn",
-        "ezvpn.log");
+    public static string FilePath { get; } = Path.Combine(ServiceDataDirectory.FullPath, "ezvpn.log");
 
     /// <summary>
     /// Start the writer (the previous run's file kept as <c>.1</c>) and send
-    /// stderr into the log. Call once, before <c>ezvpn_init_logging</c>.
+    /// stderr into the log. Call once, after
+    /// <see cref="ServiceDataDirectory.Secure"/> and before
+    /// <c>ezvpn_init_logging</c>. Never throws: the service runs without a log.
     /// </summary>
     public static void Start()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var queue = new BlockingCollection<string>(QueueCapacity);
             _writer = new Thread(() => WriteAll(queue)) { IsBackground = true, Name = "ezvpn-log-writer" };
             _writer.Start();
             _queue = queue;
-            Write("app", $"ezvpn {AppInfo.Summary} started (pid {Environment.ProcessId})");
             RedirectStderr();
         }
         catch (Exception ex)
@@ -106,7 +105,7 @@ internal static partial class AppLog
     /// <summary>
     /// Queue what the core has written to stderr so far, write out the queue,
     /// and log nothing more, all within <see cref="StopTimeout"/>. For the
-    /// app's exit, after the native teardown; safe to call more than once.
+    /// service's exit, after the native teardown; safe to call more than once.
     /// </summary>
     public static void Stop()
     {

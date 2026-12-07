@@ -91,3 +91,6 @@ jobs:
           dotnet publish src/Ezvpn.App/Ezvpn.App.csproj -c Release -r win-x64 --self-contained -o publish
           if (-not (Test-Path publish/ezvpn.dll)) { throw "ezvpn.dll missing from publish (local core build not staged)" }
           if (-not (Test-Path publish/wintun.dll)) { throw "wintun.dll missing from publish" }
+          foreach ($file in 'Ezvpn.Service.exe', 'Ezvpn.Service.dll', 'Ezvpn.Service.runtimeconfig.json') {
+            if (-not (Test-Path "publish/$file")) { throw "$file missing from publish" }
+          }

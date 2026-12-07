@@ -4,9 +4,7 @@
 runner: build the solution, run the Core tests, publish the self-contained app
 (which is where the native DLLs are *required*), and build the MSI. This
 describes how to run those same steps on a local Windows Server VM, so a
-Windows-only failure can be found without pushing a branch and waiting. The VM
-run stops after publish unless asked for the MSI (`ci -Msi`): only a change to
-the installer or what it packages needs it.
+Windows-only failure can be found without pushing a branch and waiting.
 
 This mirrors the setup in the sibling [`wrustic`](../../wrustic) repo — same
 VM, same three-file shape — and shares the VM with it.
@@ -33,8 +31,7 @@ on the Mac) and only shells out to `ssh`, `scp` and `tar`.
 ## Using it
 
 ```powershell
-pwsh ./ci/windows/remote.ps1              # build, test, publish
-pwsh ./ci/windows/remote.ps1 ci -Msi      # ...and the MSI (installer/packaging changes)
+pwsh ./ci/windows/remote.ps1              # build, test, publish, MSI
 pwsh ./ci/windows/remote.ps1 shell        # interactive shell on the VM, in the tree
 pwsh ./ci/windows/remote.ps1 doctor       # report on the VM, change nothing
 pwsh ./ci/windows/remote.ps1 clean        # drop the VM's NuGet cache (and any old restic snapshots)
@@ -89,11 +86,10 @@ the task and tails that log. It runs as a task rather than inline over ssh so a
 dropped connection cannot kill the SDK install half way, and every step is
 guarded so re-running it is a no-op.
 
-It installs, via Microsoft's `dotnet-install.ps1` into `C:\dotnet`:
-
-- the **.NET 10 SDK**, which builds everything — `Ezvpn.Core` (net8.0),
-  `Ezvpn.App` (`net10.0-windows…`, WinUI 3) and the WiX 5 installer project;
-- the **.NET 8 runtime**, which is what actually *runs* the net8.0 Core tests.
+It installs, via Microsoft's `dotnet-install.ps1` into `C:\dotnet`, the
+**.NET 10 SDK**, which builds and runs everything: `Ezvpn.Core` and its tests
+(net10.0), `Ezvpn.Service` (`net10.0-windows`), `Ezvpn.App`
+(`net10.0-windows…`, WinUI 3) and the WiX 5 installer project.
 
 No Visual Studio workload is needed. WinUI 3 here is C#-only and unpackaged
 (`WindowsPackageType=None`): the Windows App SDK, the Windows SDK ref pack and
@@ -175,16 +171,29 @@ Worth knowing before trusting a green run:
   diverge when it does. Rebuilding the VM on Server 2025 is the way to close
   the gap; pinning the workflow to `windows-2022` is the wrong one, because it
   makes CI test an OS older than the one users get.
-- **The SDK floats, and differs.** The runner installs whatever `8.0.x` /
-  `10.0.x` resolve to on the day; this VM has whatever `-Channel 10.0` gave it
+- **The SDK floats, and differs.** The runner installs whatever `10.0.x`
+  resolves to on the day; this VM has whatever `-Channel 10.0` gave it
   on install day. Both drift, independently.
 - **It is a bare Server install.** `windows-latest` carries an enormous
   preinstalled toolbox. This VM has the .NET SDK, plus rustup and MSVC left by
   wrustic, and nothing else — a build step that quietly depends on some other
   preinstalled tool would pass on GitHub and fail here.
-- **It runs as Administrator.** The app itself is elevation-dependent, so
-  anything that ever grows a privilege check sees something different here than
-  on the runner.
-- **Nothing here launches the app.** Both this and GitHub CI stop at publish or the MSI:
-  there is no wintun adapter, no iroh server and no interactive desktop
-  session, so connecting a tunnel is still a manual test on a real machine.
+- **It runs as Administrator**, over an ssh (network) logon. The app is
+  unelevated and its service runs as LocalSystem, so anything that depends on
+  who is asking — the service pipe grants *interactive* users, not network
+  logons — sees something different here than on a desktop: this session gets
+  in as an administrator, not as a user.
+- **A run neither launches the app nor registers the service.** Both this and
+  GitHub CI stop at the MSI. The Core tests do run the app/service
+  pipe protocol over real named pipes, with a fake in place of `ezvpn.dll`.
+- **The rest can be checked by hand, short of a live tunnel.** The VM keeps a
+  desktop session signed in (the built-in Administrator, on the console), so a
+  scheduled task created with `schtasks /it` runs there: that is how to install
+  the MSI or run `Ezvpn.Service.exe install` (which copies the build to
+  `%ProgramFiles%\ezvpn-service`), launch the app and drive its
+  window with UI Automation. `runas /trustlevel:0x20000` inside that session
+  gives a non-administrator token that still counts as interactive, which is
+  what the pipe's access rule has to let in. There is no iroh server to reach,
+  so a connect ends in "Stopped" with the core's reason; an established tunnel
+  is still a test for a real machine. Remove the service and anything seeded
+  afterwards: the VM is shared.
