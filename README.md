@@ -77,23 +77,30 @@ See `docs/Windows-App.md` in the `ezvpn` repo for the FFI contract.
   lets only administrators and services create a pipe, so an unprivileged
   program cannot pose as the service to collect keys.
 
+- **Where the service runs from.** As LocalSystem it must run from a folder
+  only administrators can change. The MSI gives its install folder that access
+  itself, wherever the folder is. What it cannot settle is a folder *above* a
+  custom install folder that standard users are allowed to rename; keep to
+  Program Files unless the path is the administrators' alone.
+
 ### A copy the MSI didn't install
 
-The publish output is a complete, portable copy, and a development build is
-the same thing. Its service is not registered, so the app shows *The ezvpn
-service isn't running* with a **Set up service** button: that runs
-`Ezvpn.Service.exe install` elevated (one UAC prompt, once), which registers
-the service from where the copy is and starts it. From a terminal:
+The MSI is how the app is installed; it is not a portable app. A development
+build (or the publish output run in place) has no service registered, so the
+app shows *The ezvpn service isn't running* with a **Set up service** button.
+That runs `Ezvpn.Service.exe install` elevated (one UAC prompt), which copies
+the build to `%ProgramFiles%\ezvpn-service`, registers the service from that
+copy and starts it: the service never runs from the folder the build is in,
+which its user may be able to write to. A rebuilt copy has to be set up again
+to replace the service (the app says so when the versions differ). From a
+terminal:
 
 ```powershell
 # In an administrator terminal, in the app's directory
-.\Ezvpn.Service.exe install      # register EzvpnService here and start it
-.\Ezvpn.Service.exe uninstall    # stop and remove it
+.\Ezvpn.Service.exe install      # copy to Program Files\ezvpn-service, register EzvpnService, start it
+.\Ezvpn.Service.exe uninstall    # stop and remove the service and that copy
 .\Ezvpn.Service.exe run          # or serve from this console, without registering
 ```
-
-The service runs as LocalSystem from that directory, so keep a portable copy
-where only administrators can change files.
 
 ## Layout
 
@@ -173,15 +180,16 @@ dotnet run --project src/Ezvpn.App
 Note it's a GUI app: output goes to a window, never to the terminal.
 
 The build puts `Ezvpn.Service.exe` beside `Ezvpn.App.exe`, but nothing has
-registered it, so the first run shows **Set up service**
+installed it, so the first run shows **Set up service**
 ([above](#a-copy-the-msi-didnt-install)): press it and accept the UAC prompt.
-That is once per machine, not once per build: the service keeps pointing at
-that output directory, and a rebuild has to replace its files, so stop it
-first (`sc stop EzvpnService` in an administrator terminal, then **Set up
-service** again), or iterate on the service with `Ezvpn.Service.exe run` in an
-administrator terminal instead of registering it. An installed MSI's service
-is the same `EzvpnService`: **Set up service** from a development build
-repoints it at the build, and reinstalling the MSI points it back.
+That copies the build to `%ProgramFiles%\ezvpn-service` and runs the service
+from there, so rebuilding never touches a running service, and a change to the
+service takes **Set up service** again (or `Ezvpn.Service.exe install` in an
+administrator terminal) to reach it. To iterate on the service, run
+`Ezvpn.Service.exe run` in an administrator terminal instead of installing it.
+An installed MSI's service is the same `EzvpnService`: **Set up service** from
+a development build points it at the development copy, and reinstalling the
+MSI points it back.
 
 ### Mock keychain for end-to-end tests
 
@@ -240,8 +248,7 @@ tree including uncommitted changes, so a Windows-only failure can be found
 without pushing:
 
 ```powershell
-pwsh ./ci/windows/remote.ps1            # build, test, publish — on the VM
-pwsh ./ci/windows/remote.ps1 ci -Msi    # ...and the MSI, for installer/packaging changes
+pwsh ./ci/windows/remote.ps1            # build, test, publish, MSI — on the VM
 pwsh ./ci/windows/remote.ps1 doctor     # what toolchain the VM has
 ```
 

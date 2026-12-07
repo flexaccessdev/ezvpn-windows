@@ -17,9 +17,16 @@ internal sealed class ServiceRuntime
     private static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan ListenRetryDelay = TimeSpan.FromSeconds(1);
 
+    // Far more than the app opens (one per tunnel, one per check), and few
+    // enough that a program opening connections it never uses cannot grow the
+    // service's memory and handles without bound.
+    private const int MaxConnections = 16;
+
     private readonly CancellationTokenSource _stopping = new();
     private readonly TunnelGate _gate = new();
     private readonly ConcurrentDictionary<int, Task> _connections = new();
+    // One per pipe instance, listening or connected.
+    private readonly SemaphoreSlim _slots = new(MaxConnections, MaxConnections);
     private Task _listener = Task.CompletedTask;
     private int _lastConnection;
     private int _stopped;
@@ -28,13 +35,18 @@ internal sealed class ServiceRuntime
     public static string Version { get; } = ComputeVersion();
 
     /// <summary>
-    /// Start listening. Throws — after logging why — when the service can't
-    /// run at all: a native DLL is missing, or the pipe can't be created.
+    /// Start listening. Throws when the service can't run at all: its data
+    /// directory can't be made its own (nothing is logged then: the log goes
+    /// there), a native DLL is missing, or the pipe can't be created (logged).
     /// </summary>
     public void Start()
     {
         // A service starts in System32; the native DLLs are beside the executable.
         Environment.CurrentDirectory = AppContext.BaseDirectory;
+        // First, and not optional: the core keeps its lock files there, so no
+        // tunnel may start while someone else could still plant something in it.
+        ServiceDataDirectory.Secure();
+        // The log is best effort from here.
         ServiceLog.Start();
         try
         {
@@ -45,6 +57,7 @@ internal sealed class ServiceRuntime
             ServiceLog.Write(
                 "service",
                 $"ezvpn service {Version} · protocol {CoreInfo.ProtocolVersion} started (pid {Environment.ProcessId})");
+            _slots.Wait();
             var first = ServicePipeEndpoint.Listen(ServicePipe.Name);
             _listener = Task.Run(() => ListenAsync(first));
         }
@@ -82,16 +95,30 @@ internal sealed class ServiceRuntime
         ServiceLog.Stop();
     }
 
+    // `pipe` comes with its slot taken.
     private async Task ListenAsync(NamedPipeServerStream? pipe)
     {
         var cancel = _stopping.Token;
+        var hasSlot = pipe is not null;
         while (!cancel.IsCancellationRequested)
         {
             if (pipe is null)
             {
                 try
                 {
+                    if (!hasSlot)
+                    {
+                        // At the limit nothing listens until a connection
+                        // ends: the app waits its few seconds for the pipe,
+                        // then reports the service as unavailable.
+                        await _slots.WaitAsync(cancel).ConfigureAwait(false);
+                        hasSlot = true;
+                    }
                     pipe = ServicePipeEndpoint.Listen(ServicePipe.Name);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
                 catch (Exception ex)
                 {
@@ -125,9 +152,11 @@ internal sealed class ServiceRuntime
                 continue;
             }
 
-            // Serve this one on its own task and listen for the next at once.
+            // Serve this one on its own task, which gives the slot back, and
+            // listen for the next.
             var connected = pipe;
             pipe = null;
+            hasSlot = false;
             var id = Interlocked.Increment(ref _lastConnection);
             _connections[id] = Task.Run(() => ServeAsync(id, connected, cancel));
         }
@@ -158,6 +187,7 @@ internal sealed class ServiceRuntime
         finally
         {
             _connections.TryRemove(id, out _);
+            _slots.Release();
         }
     }
 

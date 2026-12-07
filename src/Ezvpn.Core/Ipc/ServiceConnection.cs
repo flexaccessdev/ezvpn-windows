@@ -54,6 +54,7 @@ public sealed class ServiceConnection
     private readonly string _version;
     private readonly Action<string> _log;
     private readonly TimeSpan _gateWait;
+    private readonly TimeSpan _helloWait;
     private readonly Channel<byte[]> _outbound = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(OutboundCapacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
 
@@ -76,8 +77,10 @@ public sealed class ServiceConnection
     /// <param name="version">The service's version, told to the app in the <c>hello</c> reply.</param>
     /// <param name="log">Takes one log line; must not block.</param>
     /// <param name="gateWait">How long a start waits for another connection's tunnel to finish tearing down.</param>
+    /// <param name="helloWait">How long a new connection has to send its <c>hello</c>.</param>
     public ServiceConnection(
-        Stream stream, TunnelStarter start, TunnelGate gate, string version, Action<string> log, TimeSpan? gateWait = null)
+        Stream stream, TunnelStarter start, TunnelGate gate, string version, Action<string> log,
+        TimeSpan? gateWait = null, TimeSpan? helloWait = null)
     {
         _stream = stream;
         _start = start;
@@ -85,6 +88,7 @@ public sealed class ServiceConnection
         _version = version;
         _log = log;
         _gateWait = gateWait ?? TimeSpan.FromSeconds(15);
+        _helloWait = helloWait ?? TimeSpan.FromSeconds(10);
     }
 
     /// <summary>
@@ -97,8 +101,13 @@ public sealed class ServiceConnection
         var writer = Task.Run(WriteLoopAsync, CancellationToken.None);
         try
         {
+            // The app says hello the moment it connects. A connection that
+            // doesn't is hung up on, so it can't hold one of the service's
+            // connections for nothing.
+            using var hello = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            hello.CancelAfter(_helloWait);
             var reader = new LineReader(_stream, MaxRequestBytes);
-            while (await reader.ReadLineAsync(cancel).ConfigureAwait(false) is { } line)
+            while (await reader.ReadLineAsync(_greeted ? cancel : hello.Token).ConfigureAwait(false) is { } line)
             {
                 if (!await HandleAsync(line, cancel).ConfigureAwait(false))
                 {
@@ -109,7 +118,8 @@ public sealed class ServiceConnection
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException
             or InvalidDataException or ChannelClosedException)
         {
-            // The app went away, sent an oversized line, or the service is stopping.
+            // The app went away, sent an oversized line or no hello, or the
+            // service is stopping.
         }
         catch (Exception ex)
         {

@@ -6,7 +6,7 @@ namespace Ezvpn.Service;
 /// <summary>
 /// The tunnel service's entry point. Started by the Service Control Manager
 /// with no arguments; the rest are for setting it up without the MSI
-/// (a portable copy of the app, or a development build) and for debugging.
+/// (a development build) and for debugging.
 /// </summary>
 internal static class Program
 {
@@ -30,8 +30,8 @@ internal static class Program
                     $"""
                     {ServicePipe.ServiceExeName} — the ezvpn tunnel service ({ServiceRuntime.Version})
 
-                      install     register this executable as the {ServicePipe.ServiceName} service and start it (administrator)
-                      uninstall   stop the service and remove it (administrator)
+                      install     copy this build to {ServiceInstaller.InstallDirectory}, register the copy as the {ServicePipe.ServiceName} service and start it (administrator)
+                      uninstall   stop the service and remove it and that copy (administrator)
                       run         serve from this console instead of as a service (administrator), until Ctrl+C
 
                     With no argument it runs as the service, which only the Service Control Manager can start.

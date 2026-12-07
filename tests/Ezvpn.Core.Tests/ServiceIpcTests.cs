@@ -109,7 +109,9 @@ public class ServiceIpcTests
         await service.Server.DisposeAsync();
         var ended = Take(events);
         Assert.Equal(EzvpnEventKind.Ended, ended.Kind);
-        Assert.Contains("ezvpn service", ended.Message);
+        Assert.Equal(ServiceTunnel.LostMessage, ended.Message);
+        // What a caller that missed the event has to go on.
+        Assert.True(tunnel.IsLost);
         Assert.Null(await tunnel.TryGetStatusAsync().WaitAsync(Patience));
     }
 
@@ -190,6 +192,63 @@ public class ServiceIpcTests
         _ = service.Client.WriteAsync(junk).AsTask();
 
         await service.Served.WaitAsync(Patience);
+    }
+
+    [Fact]
+    public async Task OversizedLine_IsRefused_EvenWhenItsNewlineArrivesWithIt()
+    {
+        const int limit = 1000;
+        var atLimit = new byte[limit + 1];
+        Array.Fill(atLimit, (byte)'a');
+        atLimit[^1] = (byte)'\n';
+        var line = await new LineReader(new MemoryStream(atLimit), limit).ReadLineAsync(CancellationToken.None);
+        Assert.Equal(limit, line?.Length);
+
+        // One read brings in the whole line, newline included.
+        var over = new byte[limit + 2];
+        Array.Fill(over, (byte)'a');
+        over[^1] = (byte)'\n';
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => new LineReader(new MemoryStream(over), limit).ReadLineAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ConnectionThatNeverSaysHello_IsHungUpOn()
+    {
+        await using var service = await Service.StartAsync(helloWait: TimeSpan.FromMilliseconds(200));
+
+        await service.Served.WaitAsync(Patience);
+    }
+
+    [Fact]
+    public async Task ConnectionThatSaidHello_OutlivesTheHelloDeadline()
+    {
+        var helloWait = TimeSpan.FromMilliseconds(200);
+        await using var service = await Service.StartAsync(helloWait: helloWait);
+
+        await using var tunnel = await ServiceTunnel.StartAsync(service.Client, "work", Config, _ => { }).WaitAsync(Patience);
+        await Task.Delay(helloWait * 3);
+
+        Assert.True((await tunnel.TryGetStatusAsync().WaitAsync(Patience))?.IsConnected);
+        Assert.False(service.Served.IsCompleted);
+    }
+
+    [Fact]
+    public async Task ServiceThatNeverAnswers_IsGivenUpOn()
+    {
+        // A pipe whose other end reads nothing and says nothing.
+        var name = "ezvpn-test-" + Guid.NewGuid().ToString("N");
+        await using var server = new NamedPipeServerStream(
+            name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var accepted = server.WaitForConnectionAsync();
+        await client.ConnectAsync((int)Patience.TotalMilliseconds);
+        await accepted.WaitAsync(Patience);
+
+        var ex = await Assert.ThrowsAsync<ServiceUnavailableException>(
+            () => ServiceTunnel.StartAsync(client, "work", Config, _ => { }).WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.Contains("did not answer", ex.Message);
     }
 
     [Fact]
@@ -344,7 +403,8 @@ public class ServiceIpcTests
         /// <summary>Completes when the connection has been served to its end.</summary>
         public Task Served { get; private set; } = Task.CompletedTask;
 
-        public static async Task<Service> StartAsync(TunnelGate? gate = null, TimeSpan? gateWait = null)
+        public static async Task<Service> StartAsync(
+            TunnelGate? gate = null, TimeSpan? gateWait = null, TimeSpan? helloWait = null)
         {
             var name = "ezvpn-test-" + Guid.NewGuid().ToString("N");
             var server = new NamedPipeServerStream(
@@ -356,7 +416,7 @@ public class ServiceIpcTests
 
             var service = new Service(server, client, gate ?? new TunnelGate());
             service.Served = new ServiceConnection(
-                server, service.Core.Start, service.Gate, "v9.9.9", service.Log.Enqueue, gateWait)
+                server, service.Core.Start, service.Gate, "v9.9.9", service.Log.Enqueue, gateWait, helloWait)
                 .RunAsync(service._stopping.Token);
             return service;
         }

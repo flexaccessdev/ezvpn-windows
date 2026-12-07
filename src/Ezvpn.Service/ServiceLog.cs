@@ -65,13 +65,14 @@ internal static partial class ServiceLog
 
     /// <summary>
     /// Start the writer (the previous run's file kept as <c>.1</c>) and send
-    /// stderr into the log. Call once, before <c>ezvpn_init_logging</c>.
+    /// stderr into the log. Call once, after
+    /// <see cref="ServiceDataDirectory.Secure"/> and before
+    /// <c>ezvpn_init_logging</c>. Never throws: the service runs without a log.
     /// </summary>
     public static void Start()
     {
         try
         {
-            ServiceDataDirectory.Secure();
             var queue = new BlockingCollection<string>(QueueCapacity);
             _writer = new Thread(() => WriteAll(queue)) { IsBackground = true, Name = "ezvpn-log-writer" };
             _writer.Start();

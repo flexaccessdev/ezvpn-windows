@@ -401,7 +401,9 @@ public sealed class TunnelsManager : ObservableObject
                 name,
                 json,
                 ev => _dispatcher.TryEnqueue(() => OnTunnelEvent(generation, ev)))).ConfigureAwait(true);
-            ServiceProblem = null;
+            // The service answered: drop a "not running" shown earlier (and
+            // keep saying so if it is another version's).
+            _ = CheckServiceAsync();
             if (generation != _generation)
             {
                 // Superseded while starting (disconnected or reconnected): the
@@ -432,7 +434,7 @@ public sealed class TunnelsManager : ObservableObject
             else if (ex is EzvpnException)
             {
                 // The core's own refusal: the service is there.
-                ServiceProblem = null;
+                _ = CheckServiceAsync();
             }
             // Only surface the failure on the profile if this attempt is still
             // current; a stale attempt's failure is irrelevant to whatever
@@ -605,11 +607,18 @@ public sealed class TunnelsManager : ObservableObject
                     // about a tunnel no longer shown.
                     continue;
                 }
+                // Normally the Ended event got here first; these cover an
+                // Ended that arrived before the session was installed: the
+                // core's own, which the status still tells, and a lost
+                // service, which leaves no status to ask for.
                 if (status is { IsStopped: true })
                 {
-                    // Normally the Ended event got here first; this covers an
-                    // Ended that arrived before the session was installed.
                     OnRunEnded(status.StopReason);
+                    return;
+                }
+                if (status is null && session.IsLost)
+                {
+                    OnRunEnded(ServiceTunnel.LostMessage);
                     return;
                 }
                 _active.ApplyStatus(status);

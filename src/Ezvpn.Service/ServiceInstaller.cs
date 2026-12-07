@@ -5,15 +5,18 @@ using Ezvpn.Core.Ipc;
 namespace Ezvpn.Service;
 
 /// <summary>
-/// Registers this executable as the tunnel service, for a copy of the app the
-/// MSI didn't install (the MSI registers the service itself): the app's
+/// Installs the tunnel service for a copy of the app the MSI didn't install (a
+/// development build; the MSI registers the service itself): the app's
 /// "Set up service" runs <c>Ezvpn.Service.exe install</c> elevated — the one
-/// administrator prompt, once. Drives <c>sc.exe</c>, so what it does is what
-/// an administrator would type.
+/// administrator prompt, once. Drives <c>sc.exe</c>, so the registration is
+/// what an administrator would type.
 ///
-/// The service runs as LocalSystem from wherever this file is, so a copy in a
-/// folder other users can write to hands them the machine: keep a portable
-/// copy somewhere only administrators can change.
+/// The service runs as LocalSystem, and the folder this copy is in may be one
+/// its user can write to, which would hand them the machine. So the service is
+/// never registered where it is found: everything beside this executable is
+/// copied to <see cref="InstallDirectory"/>, which only administrators can
+/// change, and the service runs from that copy. A newer build of the app has to
+/// be set up again to replace it.
 /// </summary>
 internal static class ServiceInstaller
 {
@@ -28,21 +31,47 @@ internal static class ServiceInstaller
     private static readonly TimeSpan StateTimeout = TimeSpan.FromSeconds(40);
 
     /// <summary>
-    /// Create the service (or point an existing one at this executable) and
-    /// start it. Returns 0, or the Windows error code that stopped it.
+    /// Where the service is copied to and runs from. Under Program Files a new
+    /// directory can be changed only by administrators and the system.
+    /// </summary>
+    public static string InstallDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ezvpn-service");
+
+    /// <summary>
+    /// Copy this build to <see cref="InstallDirectory"/>, create the service
+    /// (or point an existing one at the copy) and start it. Returns 0, or the
+    /// Windows error code that stopped it.
     /// </summary>
     public static int Install()
     {
-        if (Environment.ProcessPath is not { } exe)
+        var exists = Sc(out _, "query", ServicePipe.ServiceName) != ErrorServiceDoesNotExist;
+        if (exists)
         {
-            Console.WriteLine("Cannot tell where this executable is.");
+            // Already there (an earlier copy, or the MSI's): stop it, which
+            // also lets go of an earlier copy's files.
+            StopAndWait();
+        }
+
+        string exe;
+        try
+        {
+            exe = Stage();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"Could not copy the service to {InstallDirectory}: {ex.Message}");
+            if (ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine("Run this from an administrator terminal.");
+                return ErrorAccessDenied;
+            }
             return 1;
         }
-        // The service's command line: quoted, since the path may have spaces.
+        // The service's command line: quoted, since the path has spaces.
         var binPath = $"\"{exe}\"";
 
         int code;
-        if (Sc(out _, "query", ServicePipe.ServiceName) == ErrorServiceDoesNotExist)
+        if (!exists)
         {
             code = Sc(out var output, "create", ServicePipe.ServiceName,
                 "binPath=", binPath, "start=", "auto", "DisplayName=", DisplayName);
@@ -53,9 +82,6 @@ internal static class ServiceInstaller
         }
         else
         {
-            // Already there (an earlier copy, or the MSI's): stop it so the
-            // next start runs this executable.
-            StopAndWait();
             code = Sc(out var output, "config", ServicePipe.ServiceName,
                 "binPath=", binPath, "start=", "auto", "DisplayName=", DisplayName);
             if (code != 0)
@@ -83,7 +109,7 @@ internal static class ServiceInstaller
         catch (Exception ex)
         {
             Console.WriteLine($"The service was registered but did not start: {ex.Message}");
-            Console.WriteLine($"Its log is {ServiceLog.FilePath}.");
+            Console.WriteLine($"Its log is {ServiceLog.FilePath}; \"{exe}\" run shows why it can't start.");
             return 1;
         }
 
@@ -106,7 +132,73 @@ internal static class ServiceInstaller
             return Fail("remove the service", code, output);
         }
         Console.WriteLine($"{ServicePipe.ServiceName} is removed.");
+        try
+        {
+            RemoveInstallDirectory();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Run from the copy itself, say: its own files are in use.
+            Console.WriteLine($"Could not remove {InstallDirectory}: {ex.Message}");
+        }
         return 0;
+    }
+
+    /// <summary>
+    /// Replace <see cref="InstallDirectory"/> with a copy of the directory this
+    /// executable is in, and return the copy's service executable.
+    /// </summary>
+    private static string Stage()
+    {
+        var source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        var exe = Path.Combine(InstallDirectory, ServicePipe.ServiceExeName);
+        if (string.Equals(source, InstallDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            // Run from the copy: it is what there is to register.
+            return exe;
+        }
+        RemoveInstallDirectory();
+        CopyDirectory(new DirectoryInfo(source), InstallDirectory);
+        return exe;
+    }
+
+    private static void RemoveInstallDirectory()
+    {
+        var directory = new DirectoryInfo(InstallDirectory);
+        if (!directory.Exists)
+        {
+            return;
+        }
+        if (directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            throw new IOException($"{InstallDirectory} is a link; refusing to use it.");
+        }
+        directory.Delete(recursive: true);
+    }
+
+    // Each file is created anew, so it takes the target's access (which only
+    // administrators can change), never the source's.
+    private static void CopyDirectory(DirectoryInfo source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var entry in source.EnumerateFileSystemInfos())
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                // A build has no links. One planted here would have this
+                // administrator copy out a file its author cannot read.
+                continue;
+            }
+            var destination = Path.Combine(target, entry.Name);
+            if (entry is DirectoryInfo child)
+            {
+                CopyDirectory(child, destination);
+            }
+            else if (entry is FileInfo file)
+            {
+                file.CopyTo(destination);
+            }
+        }
     }
 
     private static void StopAndWait()

@@ -20,13 +20,26 @@ public sealed class ServiceTunnel : IAsyncDisposable
     /// <summary>The longest reply line: a status snapshot is capped at 1 MiB, before JSON escaping.</summary>
     public const int MaxReplyBytes = 4 * 1024 * 1024;
 
-    private const string LostMessage =
+    /// <summary>The reason given for a tunnel that ended because the connection was lost.</summary>
+    public const string LostMessage =
         "Lost the connection to the ezvpn service, which stops the tunnel. Connect to start it again.";
 
+    private const string SilentMessage = "The ezvpn service did not answer in time.";
+
+    // How long each request waits for its reply: a service that has stopped
+    // answering must not hold the app's connect, disconnect or exit for ever.
+    // The service answers hello and status at once.
+    private static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(5);
+    // A start can wait 15 s for another connection's tunnel to finish tearing
+    // down, then for the core to bring its endpoint online (13 s at most).
+    private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
     // ezvpn_stop waits up to 5 s for the endpoint's close after the teardown;
     // past this the service is taken to be stuck and the pipe is closed, which
     // makes it stop the tunnel on its own.
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(30);
+    // The core waits on each custom relay's health request.
+    private static readonly TimeSpan ConnPathTimeout = TimeSpan.FromSeconds(30);
 
     private readonly Stream _stream;
     private readonly Action<EzvpnEvent>? _onEvent;
@@ -83,7 +96,8 @@ public sealed class ServiceTunnel : IAsyncDisposable
         {
             await tunnel.HelloAsync().ConfigureAwait(false);
             var reply = await tunnel.RequestAsync(
-                new IpcMessage { Op = IpcMessage.OpStart, Name = profileName, Config = configJson }).ConfigureAwait(false);
+                new IpcMessage { Op = IpcMessage.OpStart, Name = profileName, Config = configJson },
+                StartTimeout).ConfigureAwait(false);
             if (reply.Ok != true)
             {
                 throw new EzvpnException(reply.Error is { Length: > 0 } error ? error : "ezvpn_start failed");
@@ -106,9 +120,25 @@ public sealed class ServiceTunnel : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Whether the connection to the service is gone, and the tunnel with it.
+    /// The <see cref="EzvpnEventKind.Ended"/> event says so as it happens; this
+    /// is for a caller that could have missed it.
+    /// </summary>
+    public bool IsLost
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _lost;
+            }
+        }
+    }
+
     /// <summary>The live status, or null if unavailable. Never throws.</summary>
     public async Task<ClientStatus?> TryGetStatusAsync() =>
-        ClientStatus.Parse(await TryQueryAsync(IpcMessage.OpStatus).ConfigureAwait(false));
+        ClientStatus.Parse(await TryQueryAsync(IpcMessage.OpStatus, StatusTimeout).ConfigureAwait(false));
 
     /// <summary>
     /// The connection paths and custom-relay health, or null if unavailable.
@@ -116,7 +146,7 @@ public sealed class ServiceTunnel : IAsyncDisposable
     /// Never throws.
     /// </summary>
     public async Task<ConnPathSnapshot?> TryGetConnPathAsync() =>
-        ConnPathSnapshot.Parse(await TryQueryAsync(IpcMessage.OpConnPath).ConfigureAwait(false));
+        ConnPathSnapshot.Parse(await TryQueryAsync(IpcMessage.OpConnPath, ConnPathTimeout).ConfigureAwait(false));
 
     /// <summary>
     /// Stop the tunnel, wait for the service to finish tearing it down, and
@@ -138,7 +168,7 @@ public sealed class ServiceTunnel : IAsyncDisposable
         {
             try
             {
-                await RequestAsync(new IpcMessage { Op = IpcMessage.OpStop }).WaitAsync(StopTimeout).ConfigureAwait(false);
+                await RequestAsync(new IpcMessage { Op = IpcMessage.OpStop }, StopTimeout).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -158,7 +188,7 @@ public sealed class ServiceTunnel : IAsyncDisposable
     private async Task<string> HelloAsync()
     {
         var reply = await RequestAsync(
-            new IpcMessage { Op = IpcMessage.OpHello, Ipc = ServicePipe.ProtocolVersion }).ConfigureAwait(false);
+            new IpcMessage { Op = IpcMessage.OpHello, Ipc = ServicePipe.ProtocolVersion }, HelloTimeout).ConfigureAwait(false);
         if (reply.Ok != true)
         {
             throw new ServiceUnavailableException(
@@ -167,11 +197,11 @@ public sealed class ServiceTunnel : IAsyncDisposable
         return reply.Message ?? "";
     }
 
-    private async Task<string?> TryQueryAsync(string op)
+    private async Task<string?> TryQueryAsync(string op, TimeSpan timeout)
     {
         try
         {
-            var reply = await RequestAsync(new IpcMessage { Op = op }).ConfigureAwait(false);
+            var reply = await RequestAsync(new IpcMessage { Op = op }, timeout).ConfigureAwait(false);
             return reply.Ok == true ? reply.Json : null;
         }
         catch (ServiceUnavailableException)
@@ -180,10 +210,30 @@ public sealed class ServiceTunnel : IAsyncDisposable
         }
     }
 
-    private async Task<IpcMessage> RequestAsync(IpcMessage request)
+    /// <summary>
+    /// Send a request and return its reply. Throws
+    /// <see cref="ServiceUnavailableException"/> when the connection is lost,
+    /// or when the request isn't sent and answered within
+    /// <paramref name="timeout"/>.
+    /// </summary>
+    private async Task<IpcMessage> RequestAsync(IpcMessage request, TimeSpan timeout)
     {
         var id = Interlocked.Increment(ref _lastId);
         request.Id = id;
+        try
+        {
+            return await ExchangeAsync(id, request).WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException ex)
+        {
+            // A reply that still comes is dropped by the read loop.
+            _pending.TryRemove(id, out _);
+            throw new ServiceUnavailableException(SilentMessage, ex);
+        }
+    }
+
+    private async Task<IpcMessage> ExchangeAsync(long id, IpcMessage request)
+    {
         // Completed by the read loop: never run the caller's continuation on it.
         var reply = new TaskCompletionSource<IpcMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = reply;

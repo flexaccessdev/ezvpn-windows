@@ -126,6 +126,12 @@ internal sealed class LineReader
             var newline = Array.IndexOf(_buffer, (byte)'\n', _scanned, _length - _scanned);
             if (newline >= 0)
             {
+                // One read can bring in the rest of a line that is over the
+                // limit together with its newline.
+                if (newline > _maxBytes)
+                {
+                    throw new InvalidDataException($"A line is longer than {_maxBytes} bytes.");
+                }
                 var line = Encoding.UTF8.GetString(_buffer, 0, newline);
                 var rest = _length - newline - 1;
                 Buffer.BlockCopy(_buffer, newline + 1, _buffer, 0, rest);

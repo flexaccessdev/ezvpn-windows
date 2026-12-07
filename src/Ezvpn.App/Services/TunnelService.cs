@@ -8,8 +8,9 @@ namespace Ezvpn.App.Services;
 /// <summary>
 /// The app's way to the tunnel service (<c>Ezvpn.Service.exe</c>, LocalSystem),
 /// which runs the tunnel for it: the app itself is never elevated. The MSI
-/// installs and starts the service; a copy of the app run without the MSI sets
-/// it up once through <see cref="SetUpAsync"/>.
+/// installs and starts the service; a copy of the app run without the MSI (a
+/// development build) installs its own through <see cref="SetUpAsync"/>, which
+/// copies it to a folder only administrators can change.
 /// </summary>
 public static class TunnelService
 {
@@ -34,16 +35,20 @@ public static class TunnelService
     }
 
     /// <summary>
-    /// Why the service can't be used right now, or null when it answers and
-    /// speaks this app's protocol.
+    /// Why the service can't be used right now, or null when it answers,
+    /// speaks this app's protocol and is this app's version. (The MSI installs
+    /// the two together; a build set up by hand keeps its service until it is
+    /// set up again.)
     /// </summary>
     public static async Task<string?> CheckAsync()
     {
         try
         {
             var pipe = await ServicePipeEndpoint.ConnectAsync(ServicePipe.Name, ProbeTimeout).ConfigureAwait(false);
-            await ServiceTunnel.ProbeAsync(pipe).ConfigureAwait(false);
-            return null;
+            var version = await ServiceTunnel.ProbeAsync(pipe).ConfigureAwait(false);
+            return version == AppInfo.Version
+                ? null
+                : $"The ezvpn service is {version} and this app is {AppInfo.Version}. Set up the service again to match.";
         }
         catch (ServiceUnavailableException ex)
         {
@@ -52,7 +57,7 @@ public static class TunnelService
     }
 
     /// <summary>
-    /// Register and start the service from the copy beside the app, elevated:
+    /// Install and start the service from the copy beside the app, elevated:
     /// Windows asks for administrator approval once. Returns null on success,
     /// or what went wrong (including the prompt being declined).
     /// </summary>

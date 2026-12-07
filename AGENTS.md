@@ -38,13 +38,25 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   pipe ACL (`ServicePipeEndpoint.CreateSecurity`) grants interactive users
   read/write but **not** create-instance (never grant generic write on the
   pipe: it includes creating a server instance); everything a client sends is
-  untrusted (bounded lines, bounded queues); the config goes to the core
-  unchanged, and nothing in the protocol may ever name a program or file for
-  the service to run or write. The service owns `%ProgramData%\ezvpn`
-  (`ServiceDataDirectory`: SYSTEM/Administrators write, users read).
-- A copy the MSI didn't install (portable publish, dev build) registers the
-  service with `Ezvpn.Service.exe install` — the app's "Set up service" button
-  runs it elevated. `Ezvpn.Service.exe run` serves from a console instead.
+  untrusted (bounded lines, bounded queues, at most 16 connections, a deadline
+  for the `hello`); the config goes to the core unchanged, and nothing in the
+  protocol may ever name a program or file for the service to run or write.
+  The service owns `%ProgramData%\ezvpn` (`ServiceDataDirectory`:
+  SYSTEM/Administrators write, users read) and takes it and its contents over
+  before anything else; if it can't, or finds a link there, it does not start
+  (the core keeps its lock files there). The app in turn gives every request a
+  deadline (`ServiceTunnel`), so a service that stops answering can't hold a
+  connect, a disconnect or the exit for ever.
+- The app is installed, not portable: the MSI is the only supported way to get
+  it, and it gives the install folder its own access rules (administrators
+  write, users read) wherever that folder is, because the service runs from it
+  as LocalSystem. A copy the MSI didn't install (a dev build, the publish
+  output) installs the service with `Ezvpn.Service.exe install` — the app's
+  "Set up service" button runs it elevated — which **copies** the build to
+  `%ProgramFiles%\ezvpn-service` and registers the service from the copy,
+  never from the folder it was run in (a user may be able to write there). The
+  app flags a service of another version. `Ezvpn.Service.exe run` serves from
+  a console instead.
 - `ServiceLog` (in the service) points the process's stderr (where
   `ezvpn_init_logging` writes) at a pipe and copies each line into
   `%ProgramData%\ezvpn\ezvpn.log`, stamped to the millisecond on arrival,
@@ -62,16 +74,14 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
 - **To check a change on Windows, run `pwsh ci/windows/remote.ps1`.** From the
   macOS dev box (where none of this builds) it ships the *working tree* —
   uncommitted changes included — to the Hyper-V VM (`windows-ci-build`, shared
-  with `../wrustic`) and runs build, test and publish there. The app is meant to
-  be portable, so the run stops at the publish; `remote.ps1 ci -Msi` adds the
-  MSI, only for a change to the installer or what it packages. `remote.ps1
-  doctor` reports the VM's toolchain, `remote.ps1 provision` (re)installs it.
-  See `docs/windows-vm-ci.md`.
+  with `../wrustic`) and runs build, test, publish and the MSI there.
+  `remote.ps1 doctor` reports the VM's toolchain, `remote.ps1 provision`
+  (re)installs it. See `docs/windows-vm-ci.md`.
 - Do **not** reach for `.github/workflows/windows-ci.yml` to find out whether
   something works: it needs a commit and a push to trigger, and it is slow even
   warm, because a GitHub runner starts with a cold NuGet cache every time. It
   runs itself on push/PR — read it after the fact, don't drive it.
-  `ci\windows\ci.ps1` is the same steps on the VM (the MSI only with `-Msi`), with a NuGet cache
+  `ci\windows\ci.ps1` is the same steps on the VM, with a NuGet cache
   that stays there between runs;
   when the two disagree, the workflow is right and `ci.ps1` is stale.
 

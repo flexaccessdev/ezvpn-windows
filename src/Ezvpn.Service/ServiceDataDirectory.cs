@@ -13,7 +13,9 @@ namespace Ezvpn.Service;
 /// directory for itself before it writes there: SYSTEM and Administrators have
 /// full control, users can only read (the log is meant to be read), and the
 /// owner is Administrators — a user who created the directory first would
-/// otherwise keep the right to change its permissions back.
+/// otherwise keep the right to change its permissions back. The same goes for
+/// whatever is already inside it, which that user could have put there: each
+/// file and directory is given the same owner and no access of its own.
 /// </summary>
 internal static class ServiceDataDirectory
 {
@@ -22,16 +24,17 @@ internal static class ServiceDataDirectory
         "ezvpn");
 
     /// <summary>
-    /// Create the directory, or take an existing one over, with the access
-    /// above. Throws when it can't, or when the path is a link to somewhere
-    /// else: the caller then logs nothing rather than write through it.
+    /// Create the directory, or take an existing one and its contents over,
+    /// with the access above. Throws when it can't, or when the directory or
+    /// anything in it is a link to somewhere else: the service then doesn't
+    /// start rather than write through it.
     /// </summary>
     public static void Secure()
     {
         var directory = new DirectoryInfo(FullPath);
-        if (directory.Exists && directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        if (directory.Exists)
         {
-            throw new IOException($"{FullPath} is a link; refusing to use it.");
+            RefuseLink(directory);
         }
 
         const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
@@ -52,10 +55,45 @@ internal static class ServiceDataDirectory
         if (directory.Exists)
         {
             directory.SetAccessControl(security);
+            TakeOverContents(directory, administrators);
         }
         else
         {
             directory.Create(security);
+        }
+    }
+
+    // Users can no longer add to the directory, so what is checked here stays
+    // as it is found. Links are refused, never followed.
+    private static void TakeOverContents(DirectoryInfo directory, SecurityIdentifier owner)
+    {
+        foreach (var entry in directory.EnumerateFileSystemInfos())
+        {
+            RefuseLink(entry);
+            if (entry is DirectoryInfo child)
+            {
+                var security = new DirectorySecurity();
+                security.SetOwner(owner);
+                // No access rules of its own: only what the directory hands down.
+                security.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+                child.SetAccessControl(security);
+                TakeOverContents(child, owner);
+            }
+            else if (entry is FileInfo file)
+            {
+                var security = new FileSecurity();
+                security.SetOwner(owner);
+                security.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+                file.SetAccessControl(security);
+            }
+        }
+    }
+
+    private static void RefuseLink(FileSystemInfo entry)
+    {
+        if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            throw new IOException($"{entry.FullName} is a link; refusing to use {FullPath}.");
         }
     }
 }
