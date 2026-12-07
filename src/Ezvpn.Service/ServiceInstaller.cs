@@ -297,7 +297,14 @@ internal static class ServiceInstaller
         }
         else
         {
-            StopAndWait();
+            // Deleting a service that still runs only marks it for deletion:
+            // it would go on serving, from files this is about to remove.
+            if (!StopAndWait())
+            {
+                Console.WriteLine(
+                    $"It was not removed. Stop the service (sc stop {ServicePipe.ServiceName}) and run this again.");
+                return ErrorServiceRequestTimeout;
+            }
             var code = Sc(out var output, "delete", ServicePipe.ServiceName);
             if (code != 0)
             {
