@@ -81,7 +81,7 @@ public static class TunnelValidation
     /// Validate a profile's auth-key selection. A profile authenticates with one
     /// of the app's named keys (see <see cref="AuthKeyStore"/>), so an id is
     /// required; the secret itself is validated by the key store, which derives
-    /// its public half through the Rust core.
+    /// its authorized-keys entry through the Rust core.
     /// </summary>
     public static string? ValidateAuthKeyId(string? authKeyId)
     {
@@ -129,6 +129,38 @@ public static class TunnelValidation
         }
         return null;
     }
+
+    /// <summary>
+    /// Validate the optional relay token against the profile's relay URLs. The
+    /// token is custom-relay-only, and the core sends it only over TLS: it
+    /// refuses the session when any relay URL is not <c>https://</c> or
+    /// <c>wss://</c>, so that is refused here, naming the URL, rather than at
+    /// connect time. Relay URL <em>format</em> is otherwise left to the core.
+    /// </summary>
+    public static string? ValidateRelayToken(string? token, IReadOnlyList<string> relayUrls)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return null;
+        }
+        if (relayUrls.Count == 0)
+        {
+            return "A relay token requires at least one relay URL.";
+        }
+        var insecure = relayUrls.FirstOrDefault(url => !IsTlsRelayUrl(url));
+        return insecure is null
+            ? null
+            : $"A relay token is only sent over https:// or wss:// relay URLs, and {insecure} is neither.";
+    }
+
+    /// <summary>
+    /// Whether <paramref name="url"/>'s scheme is https or wss — the core's rule
+    /// for relay URLs that may carry the relay token (schemes compare
+    /// case-insensitively, as the core lower-cases them when parsing).
+    /// </summary>
+    private static bool IsTlsRelayUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && (uri.Scheme == "https" || uri.Scheme == "wss");
 
     /// <summary>
     /// Parse a comma-separated list (relays, routes, …) into trimmed, non-empty

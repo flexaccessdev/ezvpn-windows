@@ -1,6 +1,6 @@
 namespace Ezvpn.Core;
 
-/// <summary>One persisted auth key. The public half is derived, never stored.</summary>
+/// <summary>One persisted auth key. Its authorized-keys entry is derived, never stored.</summary>
 public sealed record StoredAuthKey(string Id, string Name, string Secret);
 
 /// <summary>
@@ -36,8 +36,8 @@ public interface IAuthKeyRecordStore
 /// authenticate with one device identity instead of pasting the same secret
 /// into each.
 ///
-/// Public halves are never persisted — each is re-derived from its secret on
-/// load. The tunnel never reads this list: saving a profile copies the selected
+/// Authorized-keys entries are never persisted — each is re-derived from its
+/// secret on load. The tunnel never reads this list: saving a profile copies the selected
 /// key's secret into that profile's own credential, which is what
 /// <c>ezvpn_start</c> is handed.
 ///
@@ -47,24 +47,27 @@ public interface IAuthKeyRecordStore
 /// </summary>
 public sealed class AuthKeyStore
 {
-    /// <summary>One named keypair. <see cref="PublicKey"/> is derived, not persisted.</summary>
-    public sealed record Key(string Id, string Name, string Secret, string PublicKey);
+    /// <summary>
+    /// One named keypair. <see cref="AuthorizedKey"/>, its authorized-keys
+    /// entry, is derived, not persisted.
+    /// </summary>
+    public sealed record Key(string Id, string Name, string Secret, string AuthorizedKey);
 
     private readonly IAuthKeyRecordStore _storage;
-    private readonly Func<string, string?> _derivePublicKey;
+    private readonly Func<string, string?> _deriveAuthorizedKey;
     private readonly List<Key> _keys = new();
 
     /// <param name="storage">Where the records live.</param>
-    /// <param name="derivePublicKey">
-    /// Derives <c>mldsa87-pub:…</c> from a secret, or returns null when the
-    /// secret does not parse — normally <c>AuthKey.PublicKeyFor</c>. It is also
+    /// <param name="deriveAuthorizedKey">
+    /// Derives the <c>mldsa87-sha384:…</c> entry from a secret, or returns null
+    /// when the secret does not parse — normally <c>AuthKey.AuthorizedKeyFor</c>. It is also
     /// the validator for a pasted secret, so the key format stays owned by the
     /// Rust core.
     /// </param>
-    public AuthKeyStore(IAuthKeyRecordStore storage, Func<string, string?> derivePublicKey)
+    public AuthKeyStore(IAuthKeyRecordStore storage, Func<string, string?> deriveAuthorizedKey)
     {
         _storage = storage;
-        _derivePublicKey = derivePublicKey;
+        _deriveAuthorizedKey = deriveAuthorizedKey;
 
         IReadOnlyList<StoredAuthKey> stored;
         try
@@ -80,15 +83,15 @@ public sealed class AuthKeyStore
 
         foreach (var record in stored)
         {
-            // A record whose secret no longer derives a public key is corrupt —
+            // A record whose secret no longer derives an entry is corrupt —
             // drop it from the view rather than carry an entry that can never
             // connect. It is not deleted from storage: the derivation goes
             // through the native library, and a transient failure there must not
             // destroy a stored key.
-            var publicKey = _derivePublicKey(record.Secret);
-            if (publicKey is not null)
+            var authorizedKey = _deriveAuthorizedKey(record.Secret);
+            if (authorizedKey is not null)
             {
-                _keys.Add(new Key(record.Id, record.Name, record.Secret, publicKey));
+                _keys.Add(new Key(record.Id, record.Name, record.Secret, authorizedKey));
             }
         }
 
@@ -133,19 +136,19 @@ public sealed class AuthKeyStore
         }
 
         var trimmedSecret = (secret ?? "").Trim();
-        var publicKey = _derivePublicKey(trimmedSecret);
-        if (publicKey is null)
+        var authorizedKey = _deriveAuthorizedKey(trimmedSecret);
+        if (authorizedKey is null)
         {
             return "Not a valid secret key (expected mldsa87-sec:…).";
         }
 
-        var duplicate = _keys.FirstOrDefault(k => k.PublicKey == publicKey);
+        var duplicate = _keys.FirstOrDefault(k => k.AuthorizedKey == authorizedKey);
         if (duplicate is not null)
         {
             return $"Key \"{duplicate.Name}\" already holds this secret.";
         }
 
-        var key = new Key(Guid.NewGuid().ToString("N"), trimmedName, trimmedSecret, publicKey);
+        var key = new Key(Guid.NewGuid().ToString("N"), trimmedName, trimmedSecret, authorizedKey);
         var error = Write(new StoredAuthKey(key.Id, key.Name, key.Secret), "save");
         if (error is not null)
         {

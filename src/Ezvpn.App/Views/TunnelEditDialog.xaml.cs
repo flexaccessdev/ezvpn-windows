@@ -75,7 +75,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
         {
             MissingKeyBar.IsOpen = true;
         }
-        UpdatePublicKeyText();
+        UpdateAuthorizedKeyText();
     }
 
     /// <summary>The id of the selected auth key, or null when none is selected.</summary>
@@ -116,7 +116,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
         // the list. Say so rather than showing an empty picker with no
         // explanation — a saved profile always names a key.
         MissingKeyBar.IsOpen = KeyBox.SelectedItem is null;
-        UpdatePublicKeyText();
+        UpdateAuthorizedKeyText();
     }
 
     /// <summary>The optional relay token from the form, or null when blank.</summary>
@@ -196,34 +196,34 @@ public sealed partial class TunnelEditDialog : ContentDialog
         {
             MissingKeyBar.IsOpen = false;
         }
-        UpdatePublicKeyText();
+        UpdateAuthorizedKeyText();
     }
 
-    // Show the selected key's public half: it is what has to be on the server's
-    // authorized_keys file, and it is not a secret.
-    private void UpdatePublicKeyText()
+    // Show the selected key's authorized-keys entry: it is what has to be on the
+    // server's authorized_keys file, and it is not a secret.
+    private void UpdateAuthorizedKeyText()
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
-            PublicKeyText.Text = key.PublicKey;
-            PublicKeyRow.Visibility = Visibility.Visible;
+            AuthorizedKeyText.Text = key.AuthorizedKey;
+            AuthorizedKeyRow.Visibility = Visibility.Visible;
         }
         else
         {
-            PublicKeyText.Text = "";
-            PublicKeyRow.Visibility = Visibility.Collapsed;
+            AuthorizedKeyText.Text = "";
+            AuthorizedKeyRow.Visibility = Visibility.Collapsed;
         }
     }
 
-    private void OnCopyPublicKey(object sender, RoutedEventArgs args)
+    private void OnCopyAuthorizedKey(object sender, RoutedEventArgs args)
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
             // The key line is trimmed and not selectable, so a failed copy has to
             // say so: there is no other way to get the key from here.
-            if (CopyFeedback.CopyAndFlash(sender as Button, key.PublicKey) is { } copyError)
+            if (CopyFeedback.CopyAndFlash(sender as Button, key.AuthorizedKey) is { } copyError)
             {
-                ShowError("Couldn't copy the public key", $"Another app may be using the clipboard. Try again. ({copyError})");
+                ShowError("Couldn't copy the authorized key", $"Another app may be using the clipboard. Try again. ({copyError})");
                 _showingCopyError = true;
             }
             else if (_showingCopyError)
@@ -369,16 +369,16 @@ public sealed partial class TunnelEditDialog : ContentDialog
             return (keyError, KeyBox.IsEnabled ? (Control)KeyBox : ManageKeysButton);
         }
 
-        // The relay token is custom-relay-only (the core rejects it otherwise).
-        // It stays editable with no relays while it holds a value (see
-        // UpdateCustomRelayFieldsEnabled), so this is where a token left with
-        // no relays is refused. Relay URL *format* is
-        // validated by the core at connect time, matching ezvpn-apple (which does
-        // no client-side URL validation either).
-        if (!string.IsNullOrWhiteSpace(RelayTokenBox.Password)
-            && TunnelValidation.SplitList(RelayBox.Text).Count == 0)
+        // The relay token is custom-relay-only and TLS-only (the core rejects
+        // it otherwise). It stays editable with no relays while it holds a
+        // value (see UpdateCustomRelayFieldsEnabled), so this is where a token
+        // left with no relays, or with a plaintext relay, is refused. Relay URL
+        // *format* is otherwise validated by the core at connect time, matching
+        // ezvpn-apple.
+        if (TunnelValidation.ValidateRelayToken(
+                RelayTokenBox.Password, TunnelValidation.SplitList(RelayBox.Text)) is { } relayError)
         {
-            return ("A relay token requires at least one relay URL.", RelayBox);
+            return (relayError, RelayBox);
         }
         // Likewise for QUIC address discovery, which the default relays serve.
         if (QuicAddrDiscoveryCheck.IsChecked == false

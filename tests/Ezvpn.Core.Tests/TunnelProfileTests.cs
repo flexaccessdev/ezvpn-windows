@@ -83,7 +83,7 @@ public class TunnelProfileTests
     /// <summary>Stand-in for the FFI derivation, as in <c>AuthKeyStoreTests</c>.</summary>
     private static string? FakeDerive(string secret) =>
         secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal)
-            ? "mldsa87-pub:" + secret["mldsa87-sec:".Length..]
+            ? "mldsa87-sha384:" + secret["mldsa87-sec:".Length..]
             : null;
 
     private sealed class FakeRecordStore : IAuthKeyRecordStore

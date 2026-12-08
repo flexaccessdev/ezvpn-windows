@@ -298,9 +298,10 @@ Print it from the key file with:
 flexaccess-keys show-auth-key --private-key-file ./vpn-server-auth.key --fingerprint
 ```
 
-The app's own auth keys are ML-DSA-87 keys (`mldsa87-sec:` / `mldsa87-pub:`);
-put a key's public half (about 3.5 KB of text — use the copy button) on the
-server's `authorized_keys` file.
+The app's own auth keys are ML-DSA-87 keys (`mldsa87-sec:`); the server
+authorizes one by its authorized-keys entry (`mldsa87-sha384:…`, the public
+key's SHA-384 — use the copy button), which goes on the server's
+`authorized_keys` file.
 
 ### Connection states
 
