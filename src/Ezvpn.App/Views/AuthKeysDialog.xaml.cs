@@ -16,8 +16,8 @@ namespace Ezvpn.App.Views;
 /// import (paste a secret from another device), rename, copy and delete — the
 /// Windows counterpart of the Apple/Android "Keys" screen.
 ///
-/// Authorized keys (<c>mldsa87-sha384:…</c>, the entries the server's
-/// authorized_keys file lists) show unmasked — they are not secrets; secrets never render —
+/// Public key IDs (<c>mldsa87-sha384:…</c>, what the server's
+/// authorized_clients file lists) show unmasked — they are not secrets; secrets never render —
 /// copying one goes straight to the clipboard, behind a confirmation. Every
 /// action is inline (rename in place, confirmation flyouts) because WinUI allows
 /// only one <see cref="ContentDialog"/> open at a time, so the nested prompts
@@ -154,16 +154,16 @@ public sealed partial class AuthKeysDialog : ContentDialog
         AddKeyButton.Focus(FocusState.Programmatic);
     }
 
-    private void OnCopyAuthorizedKey(object sender, RoutedEventArgs args)
+    private void OnCopyPublicKeyId(object sender, RoutedEventArgs args)
     {
-        if (KeyFor(sender) is { } key && CopyToClipboard(key.AuthorizedKey))
+        if (KeyFor(sender) is { } key && CopyToClipboard(key.PublicKeyId))
         {
             CopyFeedback.Flash(sender as Button);
         }
     }
 
     /// <summary>
-    /// Copy a secret key. Unlike the authorized key it is kept out of clipboard
+    /// Copy a secret key. Unlike the public key ID it is kept out of clipboard
     /// history (Win+V) and off the Cloud Clipboard, so the most sensitive thing
     /// the app holds isn't left sitting in a history pane or synced to the user's
     /// other machines. The Apple app's expiring pasteboard copy is the same idea;

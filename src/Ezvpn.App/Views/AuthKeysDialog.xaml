@@ -18,11 +18,11 @@
             <TextBlock TextWrapping="Wrap"
                        Style="{ThemeResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="A profile authenticates with the key it selects. Put a key's authorized key on the server's authorized_keys file. Deleting a key here doesn't disconnect profiles already saved with it — re-save a profile to change the key it uses." />
+                       Text="A profile authenticates with the key it selects. Add a key's public key ID to the server's authorized_clients file. Deleting a key here doesn't disconnect profiles already saved with it — re-save a profile to change the key it uses." />
 
             <TextBlock x:Name="EmptyText" TextWrapping="Wrap" Visibility="Collapsed"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="No auth keys yet. Generate one below (or paste a secret key from another device), then put its authorized key on the server." />
+                       Text="No auth keys yet. Generate one below (or paste a secret key from another device), then add its public key ID to the server's authorized_clients file." />
 
             <ListView x:Name="KeyList" SelectionMode="None" MaxHeight="280">
                 <ListView.ItemTemplate>
@@ -41,7 +41,7 @@
                                          KeyDown="OnKeyNameKeyDown" />
                                 <!-- One trimmed line, copied whole with the button
                                      (the caption style wraps). -->
-                                <TextBlock Text="{Binding AuthorizedKey}"
+                                <TextBlock Text="{Binding PublicKeyId}"
                                            FontFamily="Consolas"
                                            Style="{ThemeResource CaptionTextBlockStyle}"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -51,8 +51,8 @@
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal"
                                         Spacing="4" VerticalAlignment="Top">
-                                <Button Tag="{Binding Id}" Click="OnCopyAuthorizedKey"
-                                        ToolTipService.ToolTip="Copy authorized key">
+                                <Button Tag="{Binding Id}" Click="OnCopyPublicKeyId"
+                                        ToolTipService.ToolTip="Copy public key ID">
                                     <FontIcon Glyph="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="14" />
                                 </Button>
                                 <!-- A flyout's content does not reliably inherit the
@@ -78,7 +78,7 @@
                                         <Flyout Opening="OnConfirmFlyoutOpening">
                                             <StackPanel Spacing="8" MaxWidth="300">
                                                 <TextBlock TextWrapping="Wrap"
-                                                           Text="The secret key is removed from this device's key list. Profiles using it keep connecting with their own copy — edit one to point it at another key. The server keeps trusting the key until its authorized key is taken off the authorized_keys file." />
+                                                           Text="The secret key is removed from this device's key list. Profiles using it keep connecting with their own copy — edit one to point it at another key. The server keeps trusting the key until its public key ID is removed from the authorized_clients file." />
                                                 <Button Click="OnDeleteKey" Content="Delete key"
                                                         Style="{ThemeResource AccentButtonStyle}" />
                                             </StackPanel>

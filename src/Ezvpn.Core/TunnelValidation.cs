@@ -81,7 +81,7 @@ public static class TunnelValidation
     /// Validate a profile's auth-key selection. A profile authenticates with one
     /// of the app's named keys (see <see cref="AuthKeyStore"/>), so an id is
     /// required; the secret itself is validated by the key store, which derives
-    /// its authorized-keys entry through the Rust core.
+    /// its public key ID through the Rust core.
     /// </summary>
     public static string? ValidateAuthKeyId(string? authKeyId)
     {
