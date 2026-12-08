@@ -47,25 +47,25 @@
                             VerticalAlignment="Bottom" Click="OnManageKeys" />
                 </Grid>
 
-                <!-- An ML-DSA-87 public key is about 3.5 KB of text: show one
-                     trimmed line and copy the whole key with the button. -->
-                <Grid x:Name="PublicKeyRow" ColumnSpacing="8" Visibility="Collapsed">
+                <!-- The key's authorized-keys entry: one trimmed line, copied
+                     whole with the button. -->
+                <Grid x:Name="AuthorizedKeyRow" ColumnSpacing="8" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="0" VerticalAlignment="Center">
-                        <TextBlock Text="Public key — must be in the server's authorized_keys"
+                        <TextBlock Text="Authorized key — must be in the server's authorized_keys"
                                    Style="{ThemeResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock x:Name="PublicKeyText" FontFamily="Consolas"
+                        <TextBlock x:Name="AuthorizedKeyText" FontFamily="Consolas"
                                    TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                                    Style="{ThemeResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
-                    <Button Grid.Column="1" Click="OnCopyPublicKey" VerticalAlignment="Center"
-                            Padding="6" ToolTipService.ToolTip="Copy public key"
-                            AutomationProperties.Name="Copy public key">
+                    <Button Grid.Column="1" Click="OnCopyAuthorizedKey" VerticalAlignment="Center"
+                            Padding="6" ToolTipService.ToolTip="Copy authorized key"
+                            AutomationProperties.Name="Copy authorized key">
                         <FontIcon Glyph="&#xE8C8;" FontSize="14" />
                     </Button>
                 </Grid>
@@ -73,7 +73,7 @@
 
             <InfoBar x:Name="NoKeysBar" IsOpen="False" Severity="Informational" IsClosable="False"
                      Title="No auth keys yet"
-                     Message="Use Manage keys… to create one, then add its public key to the server's authorized_keys file." />
+                     Message="Use Manage keys… to create one, then add its authorized key to the server's authorized_keys file." />
 
             <InfoBar x:Name="MissingKeyBar" IsOpen="False" Severity="Warning" IsClosable="False"
                      Title="Auth key missing"
@@ -104,7 +104,7 @@
                          holds a non-default value: then it stays usable so it can
                          be reset, and Save refuses it (see UpdateCustomRelayFieldsEnabled). -->
                     <PasswordBox x:Name="RelayTokenBox" Header="Relay token"
-                                 PlaceholderText="Only with custom relays"
+                                 PlaceholderText="Only with custom https:// or wss:// relays"
                                  IsEnabled="False"
                                  PasswordChanged="OnCustomRelayFieldChanged" />
 

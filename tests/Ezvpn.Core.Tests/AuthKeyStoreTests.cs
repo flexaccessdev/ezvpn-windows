@@ -46,18 +46,19 @@ public class AuthKeyStoreTests
     private static Dictionary<string, StoredAuthKey> Stored(FlakySecrets secrets) =>
         new CredentialAuthKeyStore(secrets).LoadAll().ToDictionary(r => r.Id);
 
-    // Public halves are derived, never stored: the fake mirrors the Rust core by
-    // accepting only the "mldsa87-sec:" form and deriving a matching public key.
+    // Authorized-keys entries are derived, never stored: the fake mirrors the
+    // Rust core by accepting only the "mldsa87-sec:" form and deriving a
+    // matching entry.
     private static string? Derive(string secret) =>
         secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal)
-            ? "mldsa87-pub:" + secret["mldsa87-sec:".Length..]
+            ? "mldsa87-sha384:" + secret["mldsa87-sec:".Length..]
             : null;
 
     private static AuthKeyStore StoreOver(FlakySecrets secrets) =>
         new(new CredentialAuthKeyStore(secrets), Derive);
 
     [Fact]
-    public void Add_StoresTheRecordAndDerivesThePublicKey()
+    public void Add_StoresTheRecordAndDerivesTheAuthorizedKey()
     {
         var storage = new FlakySecrets();
         var store = StoreOver(storage);
@@ -65,9 +66,9 @@ public class AuthKeyStoreTests
         Assert.Null(store.Add("laptop", "  mldsa87-sec:AAAA  ", out var added));
         Assert.NotNull(added);
         Assert.Equal("laptop", added!.Name);
-        // The secret is trimmed and the public half derived, not persisted.
+        // The secret is trimmed and the entry derived, not persisted.
         Assert.Equal("mldsa87-sec:AAAA", added.Secret);
-        Assert.Equal("mldsa87-pub:AAAA", added.PublicKey);
+        Assert.Equal("mldsa87-sha384:AAAA", added.AuthorizedKey);
         Assert.Equal(added.Secret, Assert.Single(Stored(storage)).Value.Secret);
         Assert.Same(added, store.Find(added.Id));
     }

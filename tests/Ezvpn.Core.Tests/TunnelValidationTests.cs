@@ -43,6 +43,40 @@ public class TunnelValidationTests
     }
 
     [Fact]
+    public void ValidateRelayToken_NeedsRelays()
+    {
+        Assert.Null(TunnelValidation.ValidateRelayToken(null, []));
+        Assert.Null(TunnelValidation.ValidateRelayToken("  ", []));
+        Assert.Contains("at least one relay URL", TunnelValidation.ValidateRelayToken("shared-secret", []));
+    }
+
+    [Fact]
+    public void ValidateRelayToken_AcceptsOnlyTlsRelays()
+    {
+        // Schemes compare case-insensitively, as in the core.
+        Assert.Null(TunnelValidation.ValidateRelayToken(
+            "shared-secret", ["wss://relay.one", "HTTPS://relay.two"]));
+        // Only the scheme is checked: the host is the core's to parse, and it
+        // accepts a percent-encoded one that System.Uri refuses.
+        Assert.Null(TunnelValidation.ValidateRelayToken(
+            "shared-secret", ["https://%72elay.example/"]));
+
+        var error = TunnelValidation.ValidateRelayToken(
+            "shared-secret", ["https://relay.one", "http://relay.two"]);
+        Assert.Contains("http://relay.two", error);
+        Assert.Contains("https:// or wss://", error);
+
+        // Without a scheme it can't be a TLS relay either.
+        Assert.Contains("relay.three", TunnelValidation.ValidateRelayToken("shared-secret", ["relay.three"]));
+    }
+
+    [Fact]
+    public void ValidateRelayToken_AllowsPlaintextRelaysWithoutAToken()
+    {
+        Assert.Null(TunnelValidation.ValidateRelayToken(null, ["http://relay.one"]));
+    }
+
+    [Fact]
     public void ValidateName_ReportsTheSubjectItWasGiven()
     {
         Assert.Contains(
