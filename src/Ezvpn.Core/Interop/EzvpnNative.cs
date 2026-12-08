@@ -21,7 +21,7 @@ internal static partial class EzvpnNative
 
     /// <summary>
     /// Generate a fresh client keypair, written to <paramref name="outBuf"/> as
-    /// <c>{"authorized_key":"mldsa87-sha384:…","created":…,"secret_key":"mldsa87-sec:…"}</c>.
+    /// <c>{"created":…,"public_key_id":"mldsa87-sha384:…","secret_key":"mldsa87-sec:…"}</c>.
     /// Returns 1 on success, 0 if generation failed or the buffer was too small —
     /// in which case the buffer holds a truncated prefix of the document,
     /// <em>secret material included</em>, and must be zeroed.
@@ -30,12 +30,12 @@ internal static partial class EzvpnNative
     internal static partial int GenerateClientKey(byte[] outBuf, nuint outLen);
 
     /// <summary>
-    /// Derive the <c>mldsa87-sha384:…</c> authorized-keys entry (79 bytes) of a
-    /// secret key. Returns 1 with the entry in <paramref name="outBuf"/>, or 0
+    /// Derive the public key ID (<c>mldsa87-sha384:…</c>, 79 bytes) of a
+    /// secret key. Returns 1 with the ID in <paramref name="outBuf"/>, or 0
     /// with an error message (or truncated output, if the buffer was too small).
     /// </summary>
-    [LibraryImport(Dll, EntryPoint = "ezvpn_client_authorized_key", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int ClientAuthorizedKey(string secretKey, byte[] outBuf, nuint outLen);
+    [LibraryImport(Dll, EntryPoint = "ezvpn_client_public_key_id", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int ClientPublicKeyId(string secretKey, byte[] outBuf, nuint outLen);
 
     /// <summary><c>on_event</c> code: an attempt failed or the session was lost; retrying. Message: the error.</summary>
     internal const int EventReconnecting = 1;

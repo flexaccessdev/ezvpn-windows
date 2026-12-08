@@ -63,7 +63,7 @@ public sealed class TunnelsManager : ObservableObject
     {
         _dispatcher = dispatcher;
         _store = new ProfileStore(mock: SecretStore.IsMemory);
-        AuthKeys = new AuthKeyStore(new CredentialAuthKeyStore(SecretStore.Backend), AuthKey.AuthorizedKeyFor);
+        AuthKeys = new AuthKeyStore(new CredentialAuthKeyStore(SecretStore.Backend), AuthKey.PublicKeyIdFor);
 
         foreach (var profile in _store.LoadAll())
         {

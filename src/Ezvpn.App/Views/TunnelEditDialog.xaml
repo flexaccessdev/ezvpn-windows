@@ -47,25 +47,25 @@
                             VerticalAlignment="Bottom" Click="OnManageKeys" />
                 </Grid>
 
-                <!-- The key's authorized-keys entry: one trimmed line, copied
-                     whole with the button. -->
-                <Grid x:Name="AuthorizedKeyRow" ColumnSpacing="8" Visibility="Collapsed">
+                <!-- The key's public key ID: one trimmed line, copied whole
+                     with the button. -->
+                <Grid x:Name="PublicKeyIdRow" ColumnSpacing="8" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="0" VerticalAlignment="Center">
-                        <TextBlock Text="Authorized key — must be in the server's authorized_keys"
+                        <TextBlock Text="Public key ID — must be in the server's authorized_clients"
                                    Style="{ThemeResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock x:Name="AuthorizedKeyText" FontFamily="Consolas"
+                        <TextBlock x:Name="PublicKeyIdText" FontFamily="Consolas"
                                    TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                                    Style="{ThemeResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
-                    <Button Grid.Column="1" Click="OnCopyAuthorizedKey" VerticalAlignment="Center"
-                            Padding="6" ToolTipService.ToolTip="Copy authorized key"
-                            AutomationProperties.Name="Copy authorized key">
+                    <Button Grid.Column="1" Click="OnCopyPublicKeyId" VerticalAlignment="Center"
+                            Padding="6" ToolTipService.ToolTip="Copy public key ID"
+                            AutomationProperties.Name="Copy public key ID">
                         <FontIcon Glyph="&#xE8C8;" FontSize="14" />
                     </Button>
                 </Grid>
@@ -73,7 +73,7 @@
 
             <InfoBar x:Name="NoKeysBar" IsOpen="False" Severity="Informational" IsClosable="False"
                      Title="No auth keys yet"
-                     Message="Use Manage keys… to create one, then add its authorized key to the server's authorized_keys file." />
+                     Message="Use Manage keys… to create one, then add its public key ID to the server's authorized_clients file." />
 
             <InfoBar x:Name="MissingKeyBar" IsOpen="False" Severity="Warning" IsClosable="False"
                      Title="Auth key missing"

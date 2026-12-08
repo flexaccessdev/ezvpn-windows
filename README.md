@@ -299,9 +299,9 @@ flexaccess-keys show-auth-key --private-key-file ./vpn-server-auth.key --fingerp
 ```
 
 The app's own auth keys are ML-DSA-87 keys (`mldsa87-sec:`); the server
-authorizes one by its authorized-keys entry (`mldsa87-sha384:…`, the public
-key's SHA-384 — use the copy button), which goes on the server's
-`authorized_keys` file.
+authorizes one by its public key ID (`mldsa87-sha384:…`, the public key's
+SHA-384 — use the copy button), which goes in the server's
+`authorized_clients` file.
 
 ### Connection states
 

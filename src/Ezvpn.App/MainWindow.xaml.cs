@@ -166,8 +166,8 @@ public sealed partial class MainWindow : Window
             _emptyMode = EmptyMode.Welcome;
             EmptyTitle.Text = "Welcome to ezvpn";
             EmptyMessage.Text =
-                "Setting up takes two steps. First create an auth key and add its authorized key " +
-                "to the server's authorized_keys file. Then add a profile with the server's node id.";
+                "Setting up takes two steps. First create an auth key and add its public key ID " +
+                "to the server's authorized_clients file. Then add a profile with the server's node id.";
             EmptyPrimaryButton.Content = "Create an auth key";
             EmptySecondaryButton.Content = "Add profile";
             EmptyActions.Visibility = Visibility.Visible;
@@ -178,7 +178,7 @@ public sealed partial class MainWindow : Window
             EmptyTitle.Text = "Add your first profile";
             EmptyMessage.Text =
                 "A profile names the server to connect to (its node id) and the auth key to " +
-                "connect with. Make sure the key's authorized key is on the server.";
+                "connect with. Make sure the key's public key ID is in the server's authorized_clients file.";
             EmptyPrimaryButton.Content = "Add profile";
             EmptySecondaryButton.Content = "Auth keys";
             EmptyActions.Visibility = Visibility.Visible;

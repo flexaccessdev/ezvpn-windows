@@ -105,11 +105,11 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   `../ezvpn/src/control.rs`.
 - Authentication is mutual, with **ML-DSA-87 keypairs**, not a pre-shared token:
   the config's `auth_key` is the client's `mldsa87-sec:…` secret, and its
-  authorized-keys entry (`mldsa87-sha384:…`, the public key's SHA-384, 79
+  public key ID (`mldsa87-sha384:…`, the public key's SHA-384, 79
   bytes, so the FFI key buffers are 1 KiB; the UI shows it beside a copy
-  button as the "authorized key") goes on the server's `authorized_keys` file.
+  button as the "Public key ID") goes in the server's `authorized_clients` file.
   Keys are generated and parsed only through the FFI
-  (`ezvpn_generate_client_key` / `ezvpn_client_authorized_key`, wrapped by
+  (`ezvpn_generate_client_key` / `ezvpn_client_public_key_id`, wrapped by
   `Core/Interop/AuthKey`) — never reimplement the key format in .NET.
 - Each profile pins the server key's fingerprint (`TunnelProfile.ServerFingerprint`,
   `SHA384:` + 64 base64url chars, non-secret, in the profile JSON), passed as the

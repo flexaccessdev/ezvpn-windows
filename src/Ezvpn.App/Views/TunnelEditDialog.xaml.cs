@@ -75,7 +75,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
         {
             MissingKeyBar.IsOpen = true;
         }
-        UpdateAuthorizedKeyText();
+        UpdatePublicKeyIdText();
     }
 
     /// <summary>The id of the selected auth key, or null when none is selected.</summary>
@@ -116,7 +116,7 @@ public sealed partial class TunnelEditDialog : ContentDialog
         // the list. Say so rather than showing an empty picker with no
         // explanation — a saved profile always names a key.
         MissingKeyBar.IsOpen = KeyBox.SelectedItem is null;
-        UpdateAuthorizedKeyText();
+        UpdatePublicKeyIdText();
     }
 
     /// <summary>The optional relay token from the form, or null when blank.</summary>
@@ -196,34 +196,34 @@ public sealed partial class TunnelEditDialog : ContentDialog
         {
             MissingKeyBar.IsOpen = false;
         }
-        UpdateAuthorizedKeyText();
+        UpdatePublicKeyIdText();
     }
 
-    // Show the selected key's authorized-keys entry: it is what has to be on the
-    // server's authorized_keys file, and it is not a secret.
-    private void UpdateAuthorizedKeyText()
+    // Show the selected key's public key ID: it is what has to be in the
+    // server's authorized_clients file, and it is not a secret.
+    private void UpdatePublicKeyIdText()
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
-            AuthorizedKeyText.Text = key.AuthorizedKey;
-            AuthorizedKeyRow.Visibility = Visibility.Visible;
+            PublicKeyIdText.Text = key.PublicKeyId;
+            PublicKeyIdRow.Visibility = Visibility.Visible;
         }
         else
         {
-            AuthorizedKeyText.Text = "";
-            AuthorizedKeyRow.Visibility = Visibility.Collapsed;
+            PublicKeyIdText.Text = "";
+            PublicKeyIdRow.Visibility = Visibility.Collapsed;
         }
     }
 
-    private void OnCopyAuthorizedKey(object sender, RoutedEventArgs args)
+    private void OnCopyPublicKeyId(object sender, RoutedEventArgs args)
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
-            // The key line is trimmed and not selectable, so a failed copy has to
-            // say so: there is no other way to get the key from here.
-            if (CopyFeedback.CopyAndFlash(sender as Button, key.AuthorizedKey) is { } copyError)
+            // The public key ID line is trimmed and not selectable, so a failed
+            // copy has to say so: there is no other way to get the ID from here.
+            if (CopyFeedback.CopyAndFlash(sender as Button, key.PublicKeyId) is { } copyError)
             {
-                ShowError("Couldn't copy the authorized key", $"Another app may be using the clipboard. Try again. ({copyError})");
+                ShowError("Couldn't copy the public key ID", $"Another app may be using the clipboard. Try again. ({copyError})");
                 _showingCopyError = true;
             }
             else if (_showingCopyError)
