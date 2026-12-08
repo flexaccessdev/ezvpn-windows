@@ -156,11 +156,21 @@ public static class TunnelValidation
     /// <summary>
     /// Whether <paramref name="url"/>'s scheme is https or wss — the core's rule
     /// for relay URLs that may carry the relay token (schemes compare
-    /// case-insensitively, as the core lower-cases them when parsing).
+    /// case-insensitively, as the core lower-cases them when parsing). Only the
+    /// scheme is read: the rest of the URL is the core's to parse, and
+    /// <see cref="Uri"/> rejects spellings it accepts (a percent-encoded host).
     /// </summary>
-    private static bool IsTlsRelayUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri)
-        && (uri.Scheme == "https" || uri.Scheme == "wss");
+    private static bool IsTlsRelayUrl(string url)
+    {
+        var colon = url.IndexOf(':');
+        if (colon < 0)
+        {
+            return false;
+        }
+        var scheme = url[..colon];
+        return scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+            || scheme.Equals("wss", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Parse a comma-separated list (relays, routes, …) into trimmed, non-empty

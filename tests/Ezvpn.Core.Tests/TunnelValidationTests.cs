@@ -56,6 +56,10 @@ public class TunnelValidationTests
         // Schemes compare case-insensitively, as in the core.
         Assert.Null(TunnelValidation.ValidateRelayToken(
             "shared-secret", ["wss://relay.one", "HTTPS://relay.two"]));
+        // Only the scheme is checked: the host is the core's to parse, and it
+        // accepts a percent-encoded one that System.Uri refuses.
+        Assert.Null(TunnelValidation.ValidateRelayToken(
+            "shared-secret", ["https://%72elay.example/"]));
 
         var error = TunnelValidation.ValidateRelayToken(
             "shared-secret", ["https://relay.one", "http://relay.two"]);
