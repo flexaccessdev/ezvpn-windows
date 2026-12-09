@@ -68,31 +68,29 @@ public static class AuthKey
     }
 
     /// <summary>
-    /// The public key ID of <paramref name="secret"/>, or null when it
-    /// is not a valid secret key — which also makes this the validator for
-    /// pasted keys. <paramref name="refusal"/> is then the core's reason (a
-    /// mistyped character fails the key's checksum, say), which never repeats
-    /// the secret; it is null for a blank secret, which the core is not asked
-    /// about.
+    /// What the core makes of <paramref name="secret"/>, which it trims first:
+    /// its public key ID, or which refusal it gets — that makes this the
+    /// validator for pasted keys. The core's return value says which; nothing
+    /// is read out of its message. A check that itself failed is
+    /// <see cref="SecretKeyCheck.Failed"/>, never a refusal, so a stored key is
+    /// not taken for something that is no key.
     /// </summary>
-    public static string? PublicKeyIdFor(string? secret, out string? refusal)
+    public static SecretKeyCheck Check(string? secret)
     {
-        refusal = null;
-        var trimmed = (secret ?? "").Trim();
-        if (trimmed.Length == 0)
-        {
-            return null;
-        }
-
-        // Success writes the ID here, failure the reason.
         var buf = new byte[BufferSize];
-        if (EzvpnNative.ClientPublicKeyId(trimmed, buf, (nuint)buf.Length) == 1)
+        var status = EzvpnNative.ClientPublicKeyId(secret ?? "", buf, (nuint)buf.Length);
+        var written = EzvpnNative.ReadCString(buf);
+        switch (status)
         {
-            return EzvpnNative.ReadCString(buf);
+            case 1:
+                return new SecretKeyCheck.Valid(written);
+            case EzvpnNative.SecretKeyMistyped:
+                return new SecretKeyCheck.Refused(SecretKeyRefusal.Mistyped);
+            case EzvpnNative.SecretKeyMalformed:
+                return new SecretKeyCheck.Refused(SecretKeyRefusal.Malformed);
+            default:
+                var reason = written.Trim().TrimEnd('.');
+                return new SecretKeyCheck.Failed(reason.Length == 0 ? "unknown error" : reason);
         }
-
-        var reason = EzvpnNative.ReadCString(buf);
-        refusal = reason.Length == 0 ? null : reason;
-        return null;
     }
 }

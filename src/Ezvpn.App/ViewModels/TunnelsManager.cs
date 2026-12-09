@@ -63,7 +63,7 @@ public sealed class TunnelsManager : ObservableObject
     {
         _dispatcher = dispatcher;
         _store = new ProfileStore(mock: SecretStore.IsMemory);
-        AuthKeys = new AuthKeyStore(new CredentialAuthKeyStore(SecretStore.Backend), AuthKey.PublicKeyIdFor);
+        AuthKeys = new AuthKeyStore(new CredentialAuthKeyStore(SecretStore.Backend), AuthKey.Check);
 
         foreach (var profile in _store.LoadAll())
         {
@@ -247,10 +247,14 @@ public sealed class TunnelsManager : ObservableObject
     /// How the UI names a profile's key: its name, or a notice when the key the
     /// profile names has been deleted from the list. The profile still connects
     /// with its own copy of the secret, but cannot be re-saved until a key is
-    /// picked again.
+    /// picked again. A key missing from a list that was not read in full may
+    /// still be stored, so that one is not a key to replace.
     /// </summary>
     private string KeyNameFor(TunnelProfile profile) =>
-        AuthKeys.Find(profile.AuthKeyId)?.Name ?? "Not in the key list — pick one in Edit";
+        AuthKeys.Find(profile.AuthKeyId)?.Name
+        ?? (AuthKeys.LoadError is null
+            ? "Not in the key list — pick one in Edit"
+            : "Not listed — the key list was not read in full");
 
     /// <summary>Persist (or clear) the optional relay token. A null/blank token
     /// deletes any stored item, so removing it in the editor removes the secret.</summary>

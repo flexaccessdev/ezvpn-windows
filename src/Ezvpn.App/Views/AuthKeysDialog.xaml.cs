@@ -48,8 +48,9 @@ public sealed partial class AuthKeysDialog : ContentDialog
         KeyList.ItemsSource = Keys;
         Rebuild();
 
-        // A store that couldn't be read shows an empty list but refuses every
-        // write, so say why up front rather than at the first failed add.
+        // A store that wasn't read in full shows an empty or partial list but
+        // refuses every write, so say why up front rather than at the first
+        // failed add.
         if (_store.LoadError is not null)
         {
             ShowError(_store.LoadError);

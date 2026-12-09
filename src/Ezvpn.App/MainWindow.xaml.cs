@@ -461,7 +461,7 @@ public sealed partial class MainWindow : Window
             PreselectSingleKey = true,
         };
         dialog.SetExistingNames(_manager.Tunnels.Select(t => t.Name));
-        dialog.SetKeys(_manager.AuthKeys.Keys);
+        dialog.SetKeys(_manager.AuthKeys.Keys, _manager.AuthKeys.LoadError);
 
         if (await ShowEditDialogAsync(dialog) == ContentDialogResult.Primary)
         {
@@ -488,7 +488,7 @@ public sealed partial class MainWindow : Window
             Title = "Edit profile",
         };
         dialog.SetExistingNames(_manager.Tunnels.Where(t => t != vm).Select(t => t.Name));
-        dialog.SetKeys(_manager.AuthKeys.Keys);
+        dialog.SetKeys(_manager.AuthKeys.Keys, _manager.AuthKeys.LoadError);
         dialog.LoadFrom(vm.Profile, _manager.LoadRelayToken(vm));
         // The tray can still connect this profile while the editor is open, and
         // a running tunnel would keep the old settings. So the state is checked
@@ -535,7 +535,7 @@ public sealed partial class MainWindow : Window
             }
             dialog.ClearManageKeysRequest();
             await ShowKeysDialogAsync();
-            dialog.SetKeys(_manager.AuthKeys.Keys);
+            dialog.SetKeys(_manager.AuthKeys.Keys, _manager.AuthKeys.LoadError);
         }
     }
 

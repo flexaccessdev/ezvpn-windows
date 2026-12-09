@@ -30,13 +30,6 @@ public interface IAuthKeyRecordStore
 }
 
 /// <summary>
-/// Derives a secret's public key ID, or returns null when the secret is not a
-/// key, with the reason in <paramref name="refusal"/> when there is one to
-/// give — normally <c>AuthKey.PublicKeyIdFor</c>.
-/// </summary>
-public delegate string? PublicKeyIdDeriver(string secret, out string? refusal);
-
-/// <summary>
 /// The app's shared, named client auth keys — the same model the Apple and
 /// Android apps use: one list of keypairs that profiles reference by id
 /// (<see cref="TunnelProfile.AuthKeyId"/>), so several profiles can
@@ -44,7 +37,10 @@ public delegate string? PublicKeyIdDeriver(string secret, out string? refusal);
 /// into each.
 ///
 /// Public key IDs are never persisted — each is re-derived from its
-/// secret on load. The tunnel never reads this list: saving a profile copies the selected
+/// secret on load. A stored secret the core refuses is not a key and is left
+/// out. A check that failed is no refusal: its key is left out too, and the
+/// list then counts as not read in full (<see cref="LoadError"/>), with every
+/// write refused. The tunnel never reads this list: saving a profile copies the selected
 /// key's secret into that profile's own credential, which is what
 /// <c>ezvpn_start</c> is handed.
 ///
@@ -61,20 +57,20 @@ public sealed class AuthKeyStore
     public sealed record Key(string Id, string Name, string Secret, string PublicKeyId);
 
     private readonly IAuthKeyRecordStore _storage;
-    private readonly PublicKeyIdDeriver _derivePublicKeyId;
+    private readonly Func<string, SecretKeyCheck> _check;
     private readonly List<Key> _keys = new();
 
     /// <param name="storage">Where the records live.</param>
-    /// <param name="derivePublicKeyId">
-    /// Derives the public key ID (<c>mldsa87-id:…</c>) from a secret, or returns null
-    /// when the secret does not parse — normally <c>AuthKey.PublicKeyIdFor</c>. It is also
-    /// the validator for a pasted secret, so the key format stays owned by the
-    /// Rust core, and so does the reason a pasted secret is refused.
+    /// <param name="check">
+    /// What the core makes of a secret: its public key ID
+    /// (<c>mldsa87-id:…</c>), a refusal, or a check that failed — normally
+    /// <c>AuthKey.Check</c>. It is also the validator for a pasted secret, so
+    /// the key format stays owned by the Rust core.
     /// </param>
-    public AuthKeyStore(IAuthKeyRecordStore storage, PublicKeyIdDeriver derivePublicKeyId)
+    public AuthKeyStore(IAuthKeyRecordStore storage, Func<string, SecretKeyCheck> check)
     {
         _storage = storage;
-        _derivePublicKeyId = derivePublicKeyId;
+        _check = check;
 
         IReadOnlyList<StoredAuthKey> stored;
         try
@@ -90,15 +86,20 @@ public sealed class AuthKeyStore
 
         foreach (var record in stored)
         {
-            // A record whose secret no longer derives a public key ID is
-            // corrupt — drop it from the view rather than carry a key that can
-            // never connect. It is not deleted from storage: the derivation goes
-            // through the native library, and a transient failure there must not
-            // destroy a stored key.
-            var publicKeyId = _derivePublicKeyId(record.Secret, out _);
-            if (publicKeyId is not null)
+            // A record whose secret the core refuses is not a key — leave it
+            // out of the view rather than carry one that can never connect. A
+            // check that failed says nothing about its record, which may be a
+            // key: it is left out too, the keys that did check stay usable,
+            // and the list counts as not read in full.
+            switch (_check(record.Secret))
             {
-                _keys.Add(new Key(record.Id, record.Name, record.Secret, publicKeyId));
+                case SecretKeyCheck.Valid valid:
+                    _keys.Add(new Key(record.Id, record.Name, record.Secret, valid.PublicKeyId));
+                    break;
+                case SecretKeyCheck.Failed failed:
+                    LoadError = "Couldn't read the whole key list: a stored key could not be " +
+                        $"checked ({failed.Reason}). Keys can't be changed until it can be read.";
+                    break;
             }
         }
 
@@ -106,8 +107,9 @@ public sealed class AuthKeyStore
     }
 
     /// <summary>
-    /// Why the stored keys couldn't be read, or null once they were (nothing
-    /// stored counts as read: a fresh install genuinely has no keys). While this
+    /// Why the stored keys couldn't be read in full, or null once they were
+    /// (nothing stored counts as read: a fresh install genuinely has no keys).
+    /// The store not handing them over, or a stored key's check failing. While this
     /// is set the list on screen is not what is stored, so every write is
     /// refused — adding a key whose name or secret duplicates an unseen one, or
     /// deleting from a list that isn't really empty, would only make it worse.
@@ -143,14 +145,19 @@ public sealed class AuthKeyStore
         }
 
         var trimmedSecret = (secret ?? "").Trim();
-        var publicKeyId = _derivePublicKeyId(trimmedSecret, out var refusal);
-        if (publicKeyId is null)
+        string publicKeyId;
+        switch (_check(trimmedSecret))
         {
-            // The core's own reason when it gave one: it tells a mistyped
-            // character (the key's checksum) from something that is no key.
-            return string.IsNullOrEmpty(refusal)
-                ? "Not a valid secret key (expected mldsa87-sec:…)."
-                : $"{char.ToUpperInvariant(refusal[0])}{refusal[1..]}.";
+            case SecretKeyCheck.Valid valid:
+                publicKeyId = valid.PublicKeyId;
+                break;
+            case SecretKeyCheck.Refused refused:
+                return refused.Message;
+            case SecretKeyCheck.Failed failed:
+                // Not called invalid: the check said nothing about the secret.
+                return $"The key could not be checked: {failed.Reason}.";
+            default:
+                throw new InvalidOperationException("Unknown secret key check.");
         }
 
         var duplicate = _keys.FirstOrDefault(k => k.PublicKeyId == publicKeyId);
