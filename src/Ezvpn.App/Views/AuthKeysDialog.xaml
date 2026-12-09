@@ -104,7 +104,7 @@
             <TextBlock TextWrapping="Wrap"
                        Style="{ThemeResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Paste a secret key generated elsewhere — copied from another device, or by &quot;flexaccess-keys generate-auth-key&quot; — to reuse that identity. Names only exist in this app's key list." />
+                       Text="Paste a secret key generated elsewhere — copied from another device, or by &quot;flexaccess-keys generate-client-key&quot; — to reuse that identity. Names only exist in this app's key list." />
 
             <Button x:Name="AddKeyButton" Content="Add key" Click="OnAddKey"
                     Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Left" />

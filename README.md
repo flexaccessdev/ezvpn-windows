@@ -295,7 +295,7 @@ before the app sends its own ML-DSA-87 public key and proof or any VPN traffic.
 Print it from the key file with:
 
 ```bash
-flexaccess-keys show-auth-key --private-key-file ./vpn-server-auth.key --fingerprint
+flexaccess-keys show-server-key --private-key-file ./vpn-server-auth.key
 ```
 
 The app's own auth keys are ML-DSA-87 keys (`mldsa87-sec:`); the server
