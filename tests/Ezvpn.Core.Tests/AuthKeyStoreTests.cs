@@ -48,23 +48,27 @@ public class AuthKeyStoreTests
 
     // Public key IDs are derived, never stored: the fake mirrors the Rust
     // core by accepting only the "mldsa87-sec:" form and deriving a matching
-    // ID, and by giving a reason for a key whose checksum does not match
-    // (here: one that ends in '!').
-    private static string? Derive(string secret, out string? refusal)
+    // ID, by calling a key whose checksum does not match mistyped (here: one
+    // that ends in '!'), and by failing the check for one that ends in '?',
+    // the way the key library failing on a well-formed key would.
+    private static SecretKeyCheck Derive(string secret)
     {
-        refusal = null;
         if (!secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal))
         {
-            return null;
+            return new SecretKeyCheck.Refused(SecretKeyRefusal.Malformed);
         }
 
         if (secret.EndsWith('!'))
         {
-            refusal = "invalid secret key: checksum does not match: check it for a mistyped character";
-            return null;
+            return new SecretKeyCheck.Refused(SecretKeyRefusal.Mistyped);
         }
 
-        return "mldsa87-id:" + secret["mldsa87-sec:".Length..];
+        if (secret.EndsWith('?'))
+        {
+            return new SecretKeyCheck.Failed("the key library failed");
+        }
+
+        return new SecretKeyCheck.Valid("mldsa87-id:" + secret["mldsa87-sec:".Length..]);
     }
 
     private static AuthKeyStore StoreOver(FlakySecrets secrets) =>
@@ -108,15 +112,32 @@ public class AuthKeyStoreTests
     }
 
     [Fact]
-    public void Add_GivesTheCoresReasonForARefusedSecret()
+    public void Add_SaysWhetherARefusedSecretWasMistyped()
     {
         var store = StoreOver(new FlakySecrets());
 
         Assert.Equal(
-            "Invalid secret key: checksum does not match: check it for a mistyped character.",
+            "The secret key's checksum does not match: check it for a mistyped character.",
             store.Add("laptop", "mldsa87-sec:AAA!", out var added));
         Assert.Null(added);
+        Assert.Equal(
+            "Not a valid secret key (expected mldsa87-sec: and 48 more characters).",
+            store.Add("laptop", "hunter2", out _));
         Assert.Empty(store.Keys);
+    }
+
+    [Fact]
+    public void Add_DoesNotCallAKeyInvalidWhenItsCheckFailed()
+    {
+        var storage = new FlakySecrets();
+        var store = StoreOver(storage);
+
+        Assert.Equal(
+            "The key could not be checked: the key library failed.",
+            store.Add("laptop", "mldsa87-sec:AAA?", out var added));
+        Assert.Null(added);
+        Assert.Empty(store.Keys);
+        Assert.Empty(Stored(storage));
     }
 
     [Fact]
@@ -205,7 +226,7 @@ public class AuthKeyStoreTests
     }
 
     [Fact]
-    public void Load_DropsRecordsWhoseSecretNoLongerParses_WithoutDeletingThem()
+    public void Load_LeavesOutRecordsTheCoreRefuses_WithoutDeletingThem()
     {
         var storage = new FlakySecrets();
         var records = new CredentialAuthKeyStore(storage);
@@ -215,9 +236,30 @@ public class AuthKeyStoreTests
         var store = StoreOver(storage);
 
         Assert.Equal("good", Assert.Single(store.Keys).Name);
-        // Derivation goes through the native library; a transient failure there
-        // must not destroy a stored key.
+        // A refused record is no key, and the rest of the list was read.
+        Assert.Null(store.LoadError);
         Assert.Equal(2, Stored(storage).Count);
+    }
+
+    [Fact]
+    public void Load_AFailedCheckIsNoRefusal_AndRefusesEveryWrite()
+    {
+        var storage = new FlakySecrets();
+        var records = new CredentialAuthKeyStore(storage);
+        records.Save(new StoredAuthKey("a", "good", "mldsa87-sec:AAAA"));
+        records.Save(new StoredAuthKey("b", "unchecked", "mldsa87-sec:BBB?"));
+
+        var store = StoreOver(storage);
+
+        // The key whose check failed may be a key: it is left out, the one
+        // that did check stays usable, and the list is not the whole stored one.
+        Assert.Equal("good", Assert.Single(store.Keys).Name);
+        Assert.Equal("mldsa87-sec:AAAA", store.Find("a")?.Secret);
+        Assert.Contains("a stored key could not be checked (the key library failed)", store.LoadError);
+        Assert.Equal(store.LoadError, store.Add("laptop", "mldsa87-sec:CCCC", out _));
+        Assert.Equal(store.LoadError, store.Rename("a", "renamed"));
+        Assert.Equal(store.LoadError, store.Delete("a"));
+        Assert.Equal(new[] { "good", "unchecked" }, Stored(storage).Values.Select(r => r.Name).Order());
     }
 
     [Fact]

@@ -50,8 +50,25 @@ public sealed partial class TunnelEditDialog : ContentDialog
     /// Fill the auth-key picker, keeping whatever key is currently selected (by
     /// id) if it is still listed. Call again after the keys dialog has been open.
     /// </summary>
-    public void SetKeys(IReadOnlyList<AuthKeyStore.Key> keys)
+    /// <param name="keys">The keys to pick from.</param>
+    /// <param name="loadError">
+    /// The store's <see cref="AuthKeyStore.LoadError"/>: why
+    /// <paramref name="keys"/> is not the whole stored list, or null when it is.
+    /// </param>
+    public void SetKeys(IReadOnlyList<AuthKeyStore.Key> keys, string? loadError)
     {
+        if (loadError is not null)
+        {
+            // A key missing from this list may still be stored, and the
+            // profile's own copy of it still connects: don't call it removed,
+            // or send the user to make a key the key manager will refuse.
+            NoKeysBar.Title = "Auth keys not read";
+            NoKeysBar.Message = loadError;
+            MissingKeyBar.Title = "Auth key not listed";
+            MissingKeyBar.Message = "The key list was not read in full, so the key this profile " +
+                "uses is not listed. Cancel to leave the profile as it is and try again after " +
+                "restarting the app, or pick another key to save with.";
+        }
         var selectedId = SelectedKeyId;
         // Snapshot, never the caller's list: the store hands out its own live
         // list, which raises no collection-change notifications, so re-assigning
@@ -60,13 +77,16 @@ public sealed partial class TunnelEditDialog : ContentDialog
         var snapshot = keys.ToArray();
         KeyBox.ItemsSource = snapshot;
         KeyBox.SelectedItem = snapshot.FirstOrDefault(k => k.Id == selectedId);
-        if (KeyBox.SelectedItem is null && PreselectSingleKey && snapshot.Length == 1)
+        // The one key of a list not read in full may not be the only one
+        // stored: that one is for the user to pick.
+        if (KeyBox.SelectedItem is null && PreselectSingleKey && snapshot.Length == 1
+            && loadError is null)
         {
             KeyBox.SelectedItem = snapshot[0];
         }
         // With no keys at all, say where one comes from instead of showing an
-        // empty picker.
-        NoKeysBar.IsOpen = snapshot.Length == 0;
+        // empty picker; with a list not read in full, say so whatever it shows.
+        NoKeysBar.IsOpen = snapshot.Length == 0 || loadError is not null;
         KeyBox.IsEnabled = snapshot.Length > 0;
         // A key that was selected and is now gone (deleted from the key manager
         // this dialog just came back from) empties the picker, so explain it the

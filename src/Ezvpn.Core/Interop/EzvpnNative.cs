@@ -31,11 +31,21 @@ internal static partial class EzvpnNative
 
     /// <summary>
     /// Derive the public key ID (<c>mldsa87-id:…</c>, 81 bytes) of a
-    /// secret key. Returns 1 with the ID in <paramref name="outBuf"/>, or 0
-    /// with an error message (or truncated output, if the buffer was too small).
+    /// secret key, which the core trims first. Returns 1 with the ID in
+    /// <paramref name="outBuf"/>; <see cref="SecretKeyMistyped"/> or
+    /// <see cref="SecretKeyMalformed"/> for text that is not a key, with a
+    /// message that repeats nothing of it; and 0 for anything that says
+    /// nothing about the key (the key library failing on a well-formed one,
+    /// with a message, or a buffer too small for the ID).
     /// </summary>
     [LibraryImport(Dll, EntryPoint = "ezvpn_client_public_key_id", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int ClientPublicKeyId(string secretKey, byte[] outBuf, nuint outLen);
+
+    /// <summary><c>EZVPN_SECRET_KEY_MISTYPED</c>: a secret key's shape whose checksum does not match.</summary>
+    internal const int SecretKeyMistyped = 2;
+
+    /// <summary><c>EZVPN_SECRET_KEY_MALFORMED</c>: not a secret key.</summary>
+    internal const int SecretKeyMalformed = 3;
 
     /// <summary><c>on_event</c> code: an attempt failed or the session was lost; retrying. Message: the error.</summary>
     internal const int EventReconnecting = 1;
