@@ -19,7 +19,7 @@ public static class EzvpnConfig
     /// Serialize <paramref name="profile"/> plus its secrets into the
     /// <c>ezvpn_start</c> config JSON. <paramref name="authKey"/> is the client's
     /// ML-DSA-87 secret key (<c>mldsa87-sec:…</c>), whose public key ID
-    /// (<c>mldsa87-sha384:…</c>) must be in the server's authorized-clients file; it is required, and a null/blank key
+    /// (<c>mldsa87-id:…</c>) must be in the server's authorized-clients file; it is required, and a null/blank key
     /// throws <see cref="ArgumentException"/>. So is the profile's
     /// <see cref="TunnelProfile.ServerFingerprint"/>: one that is not a valid
     /// fingerprint throws rather than reaching the core.

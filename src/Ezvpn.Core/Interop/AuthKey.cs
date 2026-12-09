@@ -5,7 +5,7 @@ namespace Ezvpn.Core.Interop;
 /// <summary>
 /// Client auth keypair primitives, via the Rust FFI. A secret key
 /// (<c>mldsa87-sec:…</c>, an ML-DSA-87 key) authenticates the tunnel handshake;
-/// its public key ID (<c>mldsa87-sha384:…</c>, the public key's SHA-384)
+/// its public key ID (<c>mldsa87-id:…</c>, the public key's SHA-384 and a checksum)
 /// is not a secret — it is what the user adds to the server's
 /// <c>authorized_clients</c> file, and it is re-derived from the secret whenever
 /// needed rather than stored. The app's
@@ -70,21 +70,29 @@ public static class AuthKey
     /// <summary>
     /// The public key ID of <paramref name="secret"/>, or null when it
     /// is not a valid secret key — which also makes this the validator for
-    /// pasted keys.
+    /// pasted keys. <paramref name="refusal"/> is then the core's reason (a
+    /// mistyped character fails the key's checksum, say), which never repeats
+    /// the secret; it is null for a blank secret, which the core is not asked
+    /// about.
     /// </summary>
-    public static string? PublicKeyIdFor(string? secret)
+    public static string? PublicKeyIdFor(string? secret, out string? refusal)
     {
+        refusal = null;
         var trimmed = (secret ?? "").Trim();
         if (trimmed.Length == 0)
         {
             return null;
         }
 
-        // Failure writes a diagnostic here instead of the ID; the caller only
-        // needs "not a valid secret", so it is not read back.
+        // Success writes the ID here, failure the reason.
         var buf = new byte[BufferSize];
-        return EzvpnNative.ClientPublicKeyId(trimmed, buf, (nuint)buf.Length) == 1
-            ? EzvpnNative.ReadCString(buf)
-            : null;
+        if (EzvpnNative.ClientPublicKeyId(trimmed, buf, (nuint)buf.Length) == 1)
+        {
+            return EzvpnNative.ReadCString(buf);
+        }
+
+        var reason = EzvpnNative.ReadCString(buf);
+        refusal = reason.Length == 0 ? null : reason;
+        return null;
     }
 }

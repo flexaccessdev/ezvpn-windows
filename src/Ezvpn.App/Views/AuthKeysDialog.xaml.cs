@@ -16,7 +16,7 @@ namespace Ezvpn.App.Views;
 /// import (paste a secret from another device), rename, copy and delete — the
 /// Windows counterpart of the Apple/Android "Keys" screen.
 ///
-/// Public key IDs (<c>mldsa87-sha384:…</c>, what the server's
+/// Public key IDs (<c>mldsa87-id:…</c>, what the server's
 /// authorized_clients file lists) show unmasked — they are not secrets; secrets never render —
 /// copying one goes straight to the clipboard, behind a confirmation. Every
 /// action is inline (rename in place, confirmation flyouts) because WinUI allows
