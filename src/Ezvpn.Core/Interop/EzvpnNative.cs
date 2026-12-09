@@ -21,7 +21,7 @@ internal static partial class EzvpnNative
 
     /// <summary>
     /// Generate a fresh client keypair, written to <paramref name="outBuf"/> as
-    /// <c>{"created":…,"public_key_id":"mldsa87-sha384:…","secret_key":"mldsa87-sec:…"}</c>.
+    /// <c>{"created":…,"public_key_id":"mldsa87-id:…","secret_key":"mldsa87-sec:…"}</c>.
     /// Returns 1 on success, 0 if generation failed or the buffer was too small —
     /// in which case the buffer holds a truncated prefix of the document,
     /// <em>secret material included</em>, and must be zeroed.
@@ -30,7 +30,7 @@ internal static partial class EzvpnNative
     internal static partial int GenerateClientKey(byte[] outBuf, nuint outLen);
 
     /// <summary>
-    /// Derive the public key ID (<c>mldsa87-sha384:…</c>, 79 bytes) of a
+    /// Derive the public key ID (<c>mldsa87-id:…</c>, 81 bytes) of a
     /// secret key. Returns 1 with the ID in <paramref name="outBuf"/>, or 0
     /// with an error message (or truncated output, if the buffer was too small).
     /// </summary>

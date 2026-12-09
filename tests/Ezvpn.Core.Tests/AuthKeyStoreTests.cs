@@ -51,7 +51,7 @@ public class AuthKeyStoreTests
     // ID.
     private static string? Derive(string secret) =>
         secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal)
-            ? "mldsa87-sha384:" + secret["mldsa87-sec:".Length..]
+            ? "mldsa87-id:" + secret["mldsa87-sec:".Length..]
             : null;
 
     private static AuthKeyStore StoreOver(FlakySecrets secrets) =>
@@ -68,7 +68,7 @@ public class AuthKeyStoreTests
         Assert.Equal("laptop", added!.Name);
         // The secret is trimmed and the public key ID derived, not persisted.
         Assert.Equal("mldsa87-sec:AAAA", added.Secret);
-        Assert.Equal("mldsa87-sha384:AAAA", added.PublicKeyId);
+        Assert.Equal("mldsa87-id:AAAA", added.PublicKeyId);
         Assert.Equal(added.Secret, Assert.Single(Stored(storage)).Value.Secret);
         Assert.Same(added, store.Find(added.Id));
     }

@@ -105,7 +105,7 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   `../ezvpn/src/control.rs`.
 - Authentication is mutual, with **ML-DSA-87 keypairs**, not a pre-shared token:
   the config's `auth_key` is the client's `mldsa87-sec:…` secret, and its
-  public key ID (`mldsa87-sha384:…`, the public key's SHA-384, 79
+  public key ID (`mldsa87-id:…`, the public key's SHA-384 and a checksum, 81
   bytes, so the FFI key buffers are 1 KiB; the UI shows it beside a copy
   button as the "Public key ID") goes in the server's `authorized_clients` file.
   Keys are generated and parsed only through the FFI

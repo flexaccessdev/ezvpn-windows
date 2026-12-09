@@ -5,7 +5,7 @@ namespace Ezvpn.Core.Interop;
 /// <summary>
 /// Client auth keypair primitives, via the Rust FFI. A secret key
 /// (<c>mldsa87-sec:…</c>, an ML-DSA-87 key) authenticates the tunnel handshake;
-/// its public key ID (<c>mldsa87-sha384:…</c>, the public key's SHA-384)
+/// its public key ID (<c>mldsa87-id:…</c>, the public key's SHA-384 and a checksum)
 /// is not a secret — it is what the user adds to the server's
 /// <c>authorized_clients</c> file, and it is re-derived from the secret whenever
 /// needed rather than stored. The app's

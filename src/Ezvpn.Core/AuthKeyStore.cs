@@ -48,7 +48,7 @@ public interface IAuthKeyRecordStore
 public sealed class AuthKeyStore
 {
     /// <summary>
-    /// One named keypair. <see cref="PublicKeyId"/> (<c>mldsa87-sha384:…</c>)
+    /// One named keypair. <see cref="PublicKeyId"/> (<c>mldsa87-id:…</c>)
     /// is derived, not persisted.
     /// </summary>
     public sealed record Key(string Id, string Name, string Secret, string PublicKeyId);
@@ -59,7 +59,7 @@ public sealed class AuthKeyStore
 
     /// <param name="storage">Where the records live.</param>
     /// <param name="derivePublicKeyId">
-    /// Derives the public key ID (<c>mldsa87-sha384:…</c>) from a secret, or returns null
+    /// Derives the public key ID (<c>mldsa87-id:…</c>) from a secret, or returns null
     /// when the secret does not parse — normally <c>AuthKey.PublicKeyIdFor</c>. It is also
     /// the validator for a pasted secret, so the key format stays owned by the
     /// Rust core.
