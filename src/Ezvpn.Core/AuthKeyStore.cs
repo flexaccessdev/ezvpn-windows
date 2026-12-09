@@ -30,6 +30,13 @@ public interface IAuthKeyRecordStore
 }
 
 /// <summary>
+/// Derives a secret's public key ID, or returns null when the secret is not a
+/// key, with the reason in <paramref name="refusal"/> when there is one to
+/// give — normally <c>AuthKey.PublicKeyIdFor</c>.
+/// </summary>
+public delegate string? PublicKeyIdDeriver(string secret, out string? refusal);
+
+/// <summary>
 /// The app's shared, named client auth keys — the same model the Apple and
 /// Android apps use: one list of keypairs that profiles reference by id
 /// (<see cref="TunnelProfile.AuthKeyId"/>), so several profiles can
@@ -54,7 +61,7 @@ public sealed class AuthKeyStore
     public sealed record Key(string Id, string Name, string Secret, string PublicKeyId);
 
     private readonly IAuthKeyRecordStore _storage;
-    private readonly Func<string, string?> _derivePublicKeyId;
+    private readonly PublicKeyIdDeriver _derivePublicKeyId;
     private readonly List<Key> _keys = new();
 
     /// <param name="storage">Where the records live.</param>
@@ -62,9 +69,9 @@ public sealed class AuthKeyStore
     /// Derives the public key ID (<c>mldsa87-id:…</c>) from a secret, or returns null
     /// when the secret does not parse — normally <c>AuthKey.PublicKeyIdFor</c>. It is also
     /// the validator for a pasted secret, so the key format stays owned by the
-    /// Rust core.
+    /// Rust core, and so does the reason a pasted secret is refused.
     /// </param>
-    public AuthKeyStore(IAuthKeyRecordStore storage, Func<string, string?> derivePublicKeyId)
+    public AuthKeyStore(IAuthKeyRecordStore storage, PublicKeyIdDeriver derivePublicKeyId)
     {
         _storage = storage;
         _derivePublicKeyId = derivePublicKeyId;
@@ -88,7 +95,7 @@ public sealed class AuthKeyStore
             // never connect. It is not deleted from storage: the derivation goes
             // through the native library, and a transient failure there must not
             // destroy a stored key.
-            var publicKeyId = _derivePublicKeyId(record.Secret);
+            var publicKeyId = _derivePublicKeyId(record.Secret, out _);
             if (publicKeyId is not null)
             {
                 _keys.Add(new Key(record.Id, record.Name, record.Secret, publicKeyId));
@@ -136,10 +143,14 @@ public sealed class AuthKeyStore
         }
 
         var trimmedSecret = (secret ?? "").Trim();
-        var publicKeyId = _derivePublicKeyId(trimmedSecret);
+        var publicKeyId = _derivePublicKeyId(trimmedSecret, out var refusal);
         if (publicKeyId is null)
         {
-            return "Not a valid secret key (expected mldsa87-sec:…).";
+            // The core's own reason when it gave one: it tells a mistyped
+            // character (the key's checksum) from something that is no key.
+            return string.IsNullOrEmpty(refusal)
+                ? "Not a valid secret key (expected mldsa87-sec:…)."
+                : $"{char.ToUpperInvariant(refusal[0])}{refusal[1..]}.";
         }
 
         var duplicate = _keys.FirstOrDefault(k => k.PublicKeyId == publicKeyId);

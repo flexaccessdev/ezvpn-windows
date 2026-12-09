@@ -48,11 +48,24 @@ public class AuthKeyStoreTests
 
     // Public key IDs are derived, never stored: the fake mirrors the Rust
     // core by accepting only the "mldsa87-sec:" form and deriving a matching
-    // ID.
-    private static string? Derive(string secret) =>
-        secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal)
-            ? "mldsa87-id:" + secret["mldsa87-sec:".Length..]
-            : null;
+    // ID, and by giving a reason for a key whose checksum does not match
+    // (here: one that ends in '!').
+    private static string? Derive(string secret, out string? refusal)
+    {
+        refusal = null;
+        if (!secret.StartsWith("mldsa87-sec:", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (secret.EndsWith('!'))
+        {
+            refusal = "invalid secret key: checksum does not match: check it for a mistyped character";
+            return null;
+        }
+
+        return "mldsa87-id:" + secret["mldsa87-sec:".Length..];
+    }
 
     private static AuthKeyStore StoreOver(FlakySecrets secrets) =>
         new(new CredentialAuthKeyStore(secrets), Derive);
@@ -90,6 +103,18 @@ public class AuthKeyStoreTests
         var store = StoreOver(new FlakySecrets());
 
         Assert.Contains("Not a valid secret key", store.Add("laptop", "hunter2", out var added));
+        Assert.Null(added);
+        Assert.Empty(store.Keys);
+    }
+
+    [Fact]
+    public void Add_GivesTheCoresReasonForARefusedSecret()
+    {
+        var store = StoreOver(new FlakySecrets());
+
+        Assert.Equal(
+            "Invalid secret key: checksum does not match: check it for a mistyped character.",
+            store.Add("laptop", "mldsa87-sec:AAA!", out var added));
         Assert.Null(added);
         Assert.Empty(store.Keys);
     }
