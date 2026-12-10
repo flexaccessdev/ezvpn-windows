@@ -249,12 +249,11 @@ Change which DLL ships by re-pinning with `scripts\bump-dll.ps1`.
 
 ## CI
 
-`.github/workflows/windows-ci.yml` runs on every push to `main`, every PR, and
-on demand: build the solution, run the Core tests, publish the self-contained
-app (the step where the native DLLs become *required*, so a bad pin fails here;
+`.github/workflows/windows-ci.yml` runs only when dispatched by hand: build
+the solution, run the Core tests, publish the self-contained app (the step where the native DLLs become *required*, so a bad pin fails here;
 it also checks the service landed beside the app), and build the MSI. It never releases anything — that stays with `release.yml`.
 
-Two other workflows are `workflow_dispatch`-only: `release.yml` above, and
+The other two workflows are also `workflow_dispatch`-only: `release.yml` above, and
 `verify-ezvpn-commit.yml`, which builds `ezvpn.dll` from an arbitrary `ezvpn`
 *source commit* and runs the app against it — for validating a core change
 before it is released and pinned.

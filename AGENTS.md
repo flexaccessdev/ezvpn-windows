@@ -90,9 +90,9 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   `remote.ps1 doctor` reports the VM's toolchain, `remote.ps1 provision`
   (re)installs it. See `docs/windows-vm-ci.md`.
 - Do **not** reach for `.github/workflows/windows-ci.yml` to find out whether
-  something works: it needs a commit and a push to trigger, and it is slow even
-  warm, because a GitHub runner starts with a cold NuGet cache every time. It
-  runs itself on push/PR — read it after the fact, don't drive it.
+  something works: it needs a commit, a push and a manual dispatch, and it is
+  slow even warm, because a GitHub runner starts with a cold NuGet cache every
+  time.
   `ci\windows\ci.ps1` is the same steps on the VM, with a NuGet cache
   that stays there between runs;
   when the two disagree, the workflow is right and `ci.ps1` is stale.

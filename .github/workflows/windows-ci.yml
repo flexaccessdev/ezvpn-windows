@@ -3,9 +3,7 @@ name: Windows CI
 # Build-and-test only — no release steps. release.yml is still the only thing
 # that tags, versions and publishes an MSI.
 #
-# Runs on every change rather than whenever someone remembers to dispatch it
-# (it replaces the old manual-only validate.yml). Still dispatchable against an
-# arbitrary branch:
+# Manual only: dispatch it against any branch:
 #   gh workflow run windows-ci.yml --ref <branch>
 #
 # The same steps, in the same order, run locally on the Hyper-V CI VM via
@@ -14,24 +12,7 @@ name: Windows CI
 #
 # Advisory, not a gate: `main` carries no branch protection, so nothing here is
 # a *required* status check and a red run never blocks a merge.
-#
-# Documentation-only changes are skipped: nothing under docs/ or any .md file
-# reaches a compiler, so a run over one costs minutes and can only ever be
-# green. The list is repeated rather than shared through a YAML anchor —
-# GitHub's workflow parser does not support anchors. paths-ignore also does not
-# apply to workflow_dispatch, so a doc-only commit can still be built on demand.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "LICENSE*"
-  pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "LICENSE*"
   workflow_dispatch:
 
 jobs:
