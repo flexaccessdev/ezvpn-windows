@@ -13,7 +13,7 @@
        increasing build-timestamp value so MajorUpgrade keeps working (see
        installer/Ezvpn.Installer.wixproj and .github/workflows/release.yml). -->
   <PropertyGroup>
-    <EzvpnAppVersion Condition="'$(EzvpnAppVersion)' == ''">0.0.30</EzvpnAppVersion>
+    <EzvpnAppVersion Condition="'$(EzvpnAppVersion)' == ''">0.0.31</EzvpnAppVersion>
   </PropertyGroup>
 
 </Project>
