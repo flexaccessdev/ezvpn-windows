@@ -278,40 +278,13 @@ The user guide — install, the first launch, auth keys, profiles, reconnects,
 the tray, and troubleshooting — is on the website:
 [flexaccess.dev/ezvpn/windows](https://flexaccess.dev/ezvpn/windows).
 
-### Server node id and key fingerprint
+### Server node id, key fingerprint and connection states
 
-The app's **Server node id** is the server's endpoint ID. The server prints it
-when it starts; on a server running as a service, print it from the server key:
-
-```bash
-ezvpn show-server-id --secret-file ./vpn-server.key
-```
-
-The **Server key fingerprint** (`SHA384:…`) is the fingerprint of the server's
-authentication key (`[auth] auth_key_file`), which the server also logs at
-startup. Every profile needs one: on each connection the server proves that key
-before the app sends its own ML-DSA-87 public key and proof or any VPN traffic.
-Print it from the key file with:
-
-```bash
-flexaccess-keys show-server-key --private-key-file ./vpn-server-auth.key
-```
-
-The app's own auth keys are ML-DSA-87 keys (`mldsa87-sec:`); the server
-authorizes one by its public key ID (`mldsa87-id:…`, the public key's
-SHA-384 and a checksum — use the copy button), which goes in the server's
-`authorized_clients` file.
-
-### Connection states
-
-| Status | Meaning |
-|---|---|
-| Connecting… | Reaching the server. |
-| Connected | The tunnel is up. |
-| Reconnecting… | An attempt has failed and the core is retrying; the card says how many attempts have failed and when the next one is due. |
-| Couldn't connect | The tunnel could not be started at all. The reason is shown below; fix it and connect again. |
-| Stopped | The core stopped trying, with the reason below: retries used up, a permanent error such as a refused key, or a dropped connection with automatic reconnect off. |
-| Disconnected | Not connected. |
+Where the **Server node id** and the **Server key fingerprint** come from, and
+what each connection status means, are in the user guide:
+[Before you start](https://flexaccess.dev/ezvpn/windows#before-you-start) and
+[Connection states](https://flexaccess.dev/ezvpn/windows#connection-states).
+Keep the states table there in step with the app's status strings.
 
 ## Logs
 
