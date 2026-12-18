@@ -104,7 +104,7 @@
                          holds a non-default value: then it stays usable so it can
                          be reset, and Save refuses it (see UpdateCustomRelayFieldsEnabled). -->
                     <PasswordBox x:Name="RelayTokenBox" Header="Relay token"
-                                 PlaceholderText="Only with custom https:// or wss:// relays"
+                                 PlaceholderText="Only with custom https:// or wss:// relays, or http:// on localhost"
                                  IsEnabled="False"
                                  PasswordChanged="OnCustomRelayFieldChanged" />
 

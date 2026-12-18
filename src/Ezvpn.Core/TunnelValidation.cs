@@ -132,10 +132,12 @@ public static class TunnelValidation
 
     /// <summary>
     /// Validate the optional relay token against the profile's relay URLs. The
-    /// token is custom-relay-only, and the core sends it only over TLS: it
-    /// refuses the session when any relay URL is not <c>https://</c> or
-    /// <c>wss://</c>, so that is refused here, naming the URL, rather than at
-    /// connect time. Relay URL <em>format</em> is otherwise left to the core.
+    /// token is custom-relay-only, and the core sends it only over TLS or to a
+    /// relay on this machine: it refuses the session when any relay URL is
+    /// neither <c>https://</c> or <c>wss://</c>, nor <c>http://</c> or
+    /// <c>ws://</c> to a loopback address or <c>localhost</c>, so that is
+    /// refused here, naming the URL, rather than at connect time. Relay URL
+    /// <em>format</em> is otherwise left to the core.
     /// </summary>
     public static string? ValidateRelayToken(string? token, IReadOnlyList<string> relayUrls)
     {
@@ -147,20 +149,22 @@ public static class TunnelValidation
         {
             return "A relay token requires at least one relay URL.";
         }
-        var insecure = relayUrls.FirstOrDefault(url => !IsTlsRelayUrl(url));
+        var insecure = relayUrls.FirstOrDefault(url => !TakesRelayToken(url));
         return insecure is null
             ? null
-            : $"A relay token is only sent over https:// or wss:// relay URLs, and {insecure} is neither.";
+            : "A relay token is only sent over https:// or wss:// relay URLs, or http:// or ws:// ones on "
+                + $"this machine (a loopback address or localhost), and {insecure} is neither.";
     }
 
     /// <summary>
-    /// Whether <paramref name="url"/>'s scheme is https or wss — the core's rule
-    /// for relay URLs that may carry the relay token (schemes compare
-    /// case-insensitively, as the core lower-cases them when parsing). Only the
-    /// scheme is read: the rest of the URL is the core's to parse, and
-    /// <see cref="Uri"/> rejects spellings it accepts (a percent-encoded host).
+    /// Whether <paramref name="url"/> may carry the relay token — the core's
+    /// rule: an https or wss relay URL, or an http or ws one on this machine
+    /// (schemes compare case-insensitively, as the core lower-cases them when
+    /// parsing). For https and wss only the scheme is read: the rest of the URL
+    /// is the core's to parse, and <see cref="Uri"/> rejects spellings it
+    /// accepts (a percent-encoded host).
     /// </summary>
-    private static bool IsTlsRelayUrl(string url)
+    private static bool TakesRelayToken(string url)
     {
         var colon = url.IndexOf(':');
         if (colon < 0)
@@ -168,8 +172,37 @@ public static class TunnelValidation
             return false;
         }
         var scheme = url[..colon];
-        return scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
-            || scheme.Equals("wss", StringComparison.OrdinalIgnoreCase);
+        if (scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+            || scheme.Equals("wss", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return (scheme.Equals("http", StringComparison.OrdinalIgnoreCase)
+                || scheme.Equals("ws", StringComparison.OrdinalIgnoreCase))
+            && IsOnThisMachine(url);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="url"/>'s host is on this machine: a loopback IP
+    /// address (127.0.0.0/8, ::1) or <c>localhost</c>, where the token never
+    /// leaves the host. A URL <see cref="Uri"/> cannot read is refused.
+    /// </summary>
+    private static bool IsOnThisMachine(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+        return uri.HostNameType switch
+        {
+            UriHostNameType.IPv4 or UriHostNameType.IPv6 =>
+                IPAddress.TryParse(uri.DnsSafeHost, out var address)
+                && !address.IsIPv4MappedToIPv6
+                && IPAddress.IsLoopback(address),
+            UriHostNameType.Dns => uri.DnsSafeHost.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || uri.DnsSafeHost.Equals("localhost.", StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
     }
 
     /// <summary>

@@ -51,7 +51,7 @@ public class TunnelValidationTests
     }
 
     [Fact]
-    public void ValidateRelayToken_AcceptsOnlyTlsRelays()
+    public void ValidateRelayToken_AcceptsTlsRelays()
     {
         // Schemes compare case-insensitively, as in the core.
         Assert.Null(TunnelValidation.ValidateRelayToken(
@@ -68,6 +68,30 @@ public class TunnelValidationTests
 
         // Without a scheme it can't be a TLS relay either.
         Assert.Contains("relay.three", TunnelValidation.ValidateRelayToken("shared-secret", ["relay.three"]));
+    }
+
+    [Fact]
+    public void ValidateRelayToken_AcceptsPlaintextRelaysOnThisMachine()
+    {
+        // A loopback address or localhost: the token never leaves the host.
+        Assert.Null(TunnelValidation.ValidateRelayToken(
+            "shared-secret",
+            ["http://localhost:3340", "HTTP://LocalHost./", "ws://127.0.0.1:3340/", "http://127.9.8.7/",
+             "http://[::1]:3340/", "http://[0:0:0:0:0:0:0:1]/", "https://relay.one"]));
+
+        // Plain HTTP anywhere else is refused, and so is a name that only
+        // looks local.
+        foreach (var url in new[]
+                 {
+                     "http://192.0.2.7:3340", "http://0.0.0.0:3340", "http://[::]:3340",
+                     "http://[::ffff:127.0.0.1]/", "http://[2001:db8::7]:3340",
+                     "http://localhost.example.com", "http://127.0.0.1.example.com", "htp://127.0.0.1:3340",
+                 })
+        {
+            var error = TunnelValidation.ValidateRelayToken("shared-secret", ["http://localhost:3340", url]);
+            Assert.NotNull(error);
+            Assert.Contains($"{url} is neither", error);
+        }
     }
 
     [Fact]
