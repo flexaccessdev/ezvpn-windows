@@ -59,6 +59,11 @@
     <Content Include="Assets\ezvpn-gray.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- Amber "standby" variant (shield with pause bars), shown while the
+         tunnel is up but stands by on an overlapping network. -->
+    <Content Include="Assets\ezvpn-standby.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <!-- Native DLLs (ezvpn.dll, wintun.dll) are resolved at RUNTIME (P/Invoke), so

@@ -18,6 +18,19 @@ public enum ConnectionState
 }
 
 /// <summary>
+/// What the status dot shows: <see cref="ConnectionState"/> plus standby, which
+/// the core reports as a connected session with its routes withdrawn.
+/// </summary>
+public enum StatusIndicator
+{
+    Off,
+    Connecting,
+    Connected,
+    Standby,
+    Problem,
+}
+
+/// <summary>
 /// A profile plus its live connection state, bound by the UI. Wraps a
 /// <see cref="TunnelProfile"/> and the latest <see cref="ClientStatus"/> polled
 /// from the tunnel.
@@ -136,6 +149,22 @@ public sealed class TunnelViewModel : ObservableObject
 
     public bool IsConnected => State == ConnectionState.Connected;
 
+    /// <summary>
+    /// Connected, but on standby: a split-tunnel route overlaps the local
+    /// network, so the routes are withdrawn until this PC leaves it.
+    /// </summary>
+    public bool IsStandby => IsConnected && !string.IsNullOrEmpty(_status?.Standby);
+
+    /// <summary>The status dot's state; standby reads apart from connecting.</summary>
+    public StatusIndicator Indicator => State switch
+    {
+        ConnectionState.Connected when IsStandby => StatusIndicator.Standby,
+        ConnectionState.Connected => StatusIndicator.Connected,
+        ConnectionState.Connecting => StatusIndicator.Connecting,
+        ConnectionState.Error or ConnectionState.Stopped => StatusIndicator.Problem,
+        _ => StatusIndicator.Off,
+    };
+
     public bool IsBusy => State == ConnectionState.Connecting;
 
     public bool CanConnect => State is ConnectionState.Disconnected or ConnectionState.Error or ConnectionState.Stopped;
@@ -148,6 +177,7 @@ public sealed class TunnelViewModel : ObservableObject
         // failed, so a backoff wait reads as waiting rather than stuck.
         ConnectionState.Connecting when IsReconnecting => "Reconnecting…",
         ConnectionState.Connecting => "Connecting…",
+        ConnectionState.Connected when IsStandby => "Standby",
         ConnectionState.Connected => "Connected",
         ConnectionState.Error => "Couldn't connect",
         ConnectionState.Stopped => "Stopped",
@@ -161,6 +191,8 @@ public sealed class TunnelViewModel : ObservableObject
     public string StatusDetailText => State switch
     {
         _ when ShowsMissingFingerprint => "Can't connect without the server key fingerprint.",
+        ConnectionState.Connected when IsStandby =>
+            $"Standing by: {_status!.Standby}. The routes come back on their own once you leave that network.",
         ConnectionState.Connected when AssignedIp != "—" => $"Up {ConnectedSinceText} · {AssignedIp}",
         ConnectionState.Connected => $"Up {ConnectedSinceText}",
         ConnectionState.Connecting when IsReconnecting => ReconnectText,
@@ -176,7 +208,8 @@ public sealed class TunnelViewModel : ObservableObject
 
     /// <summary>The profile list's second line: the state, plus the address once connected.</summary>
     public string ListStatusText =>
-        State == ConnectionState.Connected && _status?.AssignedIp is { Length: > 0 } ip
+        IsStandby ? "Standby"
+        : State == ConnectionState.Connected && _status?.AssignedIp is { Length: > 0 } ip
             ? $"Connected · {ip}"
             : ShowsMissingFingerprint ? "No server key fingerprint" : StateText;
 
@@ -313,13 +346,15 @@ public sealed class TunnelViewModel : ObservableObject
     /// <summary>Apply a freshly polled status snapshot.</summary>
     public void ApplyStatus(ClientStatus? status)
     {
-        Status = status;
-        // Only downgrade from Connecting/Connected based on the snapshot; a null
-        // snapshot while we still hold the session just means "not connected yet".
-        if (status is not null)
+        // A null snapshot is a poll that failed (it timed out, say) while the
+        // session is still held: keep the last one, standby included, rather
+        // than show a state the tunnel is not in.
+        if (status is null)
         {
-            State = status.IsConnected ? ConnectionState.Connected : ConnectionState.Connecting;
+            return;
         }
+        Status = status;
+        State = status.IsConnected ? ConnectionState.Connected : ConnectionState.Connecting;
     }
 
     /// <summary>

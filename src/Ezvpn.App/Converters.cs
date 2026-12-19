@@ -47,9 +47,11 @@ public sealed partial class NullToVisibilityConverter : IValueConverter
 }
 
 /// <summary>
-/// The status colour for a <see cref="ConnectionState"/>: green connected, amber
-/// connecting/reconnecting, red error or stopped, gray disconnected — the same signal the
-/// tray icon gives with teal/gray, readable at a glance in the profile list.
+/// The status colour for a <see cref="StatusIndicator"/>: green connected, orange
+/// connecting/reconnecting, yellow standby, red error or stopped, gray disconnected —
+/// the same signal the tray icon gives with teal/amber/gray, readable at a glance in
+/// the profile list. Connecting and standby use the app's own brushes (App.xaml): the
+/// system caution brush is yellow in the dark theme, which would read as standby.
 /// </summary>
 public sealed partial class StateToBrushConverter : IValueConverter
 {
@@ -57,9 +59,10 @@ public sealed partial class StateToBrushConverter : IValueConverter
     {
         var key = value switch
         {
-            ConnectionState.Connected => "SystemFillColorSuccessBrush",
-            ConnectionState.Connecting => "SystemFillColorCautionBrush",
-            ConnectionState.Error or ConnectionState.Stopped => "SystemFillColorCriticalBrush",
+            StatusIndicator.Connected => "SystemFillColorSuccessBrush",
+            StatusIndicator.Connecting => "ConnectingIndicatorBrush",
+            StatusIndicator.Standby => "StandbyIndicatorBrush",
+            StatusIndicator.Problem => "SystemFillColorCriticalBrush",
             _ => "ControlStrongFillColorDefaultBrush",
         };
         return (Brush)Application.Current.Resources[key];

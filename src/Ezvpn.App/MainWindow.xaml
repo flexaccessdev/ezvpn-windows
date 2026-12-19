@@ -63,10 +63,10 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <!-- Status dot: green connected, amber connecting,
-                                 red error, gray disconnected. -->
+                            <!-- Status dot: green connected, orange connecting,
+                                 yellow standby, red error, gray disconnected. -->
                             <Ellipse Width="10" Height="10" VerticalAlignment="Center"
-                                     Fill="{Binding State, Converter={StaticResource StateToBrush}}" />
+                                     Fill="{Binding Indicator, Converter={StaticResource StateToBrush}}" />
                             <StackPanel Grid.Column="1" Spacing="0">
                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="{Binding ListStatusText}"
@@ -164,7 +164,7 @@
 
                                 <Grid Width="28" Height="28" VerticalAlignment="Center">
                                     <Ellipse Width="16" Height="16"
-                                             Fill="{Binding State, Converter={StaticResource StateToBrush}}"
+                                             Fill="{Binding Indicator, Converter={StaticResource StateToBrush}}"
                                              Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}" />
                                     <ProgressRing Width="28" Height="28"
                                                   IsActive="{Binding IsBusy}"

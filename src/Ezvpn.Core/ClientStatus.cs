@@ -56,6 +56,14 @@ public sealed class ClientStatus
     public IReadOnlyList<string> BypassAddrs => StrList("bypass_addrs");
 
     /// <summary>
+    /// Why the connected tunnel is on standby: a split-tunnel route overlaps a
+    /// network this PC is on, so the core keeps the session but withdraws the
+    /// routes (<see cref="Routes"/> is empty) until no route overlaps. Null
+    /// while it routes.
+    /// </summary>
+    public string? Standby => Str("standby");
+
+    /// <summary>
     /// Consecutive failed connection attempts in the current outage; 0 while
     /// connected or before the first failure.
     /// </summary>

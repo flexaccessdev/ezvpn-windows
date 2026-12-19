@@ -10,6 +10,24 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
+            <!-- Status-dot colours the system palette lacks (see
+                 StateToBrushConverter): orange connecting and yellow standby,
+                 told apart in both themes, as in the Apple app. -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="ConnectingIndicatorBrush" Color="#D35400" />
+                    <SolidColorBrush x:Key="StandbyIndicatorBrush" Color="#D4A000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="ConnectingIndicatorBrush" Color="#FF9F0A" />
+                    <SolidColorBrush x:Key="StandbyIndicatorBrush" Color="#FFD60A" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="ConnectingIndicatorBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="StandbyIndicatorBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
             <local:BoolToVisibilityConverter x:Key="BoolToVisibility" />
             <local:NullToVisibilityConverter x:Key="NullToVisibility" />
             <local:StateToBrushConverter x:Key="StateToBrush" />
