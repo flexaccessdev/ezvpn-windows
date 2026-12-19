@@ -11,4 +11,7 @@ public static class AppPaths
     public static string DataDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ezvpn");
+
+    /// <summary>The profile to turn back on at the next sign-in (see <see cref="Ezvpn.Core.ResumeState"/>).</summary>
+    public static string ResumeFile { get; } = Path.Combine(DataDirectory, "resume");
 }

@@ -52,8 +52,17 @@
         <Exclude Files="$(var.PublishDir)\Ezvpn.Service.exe" />
       </Files>
       <ComponentRef Id="TunnelService" />
+      <ComponentRef Id="SignInStart" />
       <ComponentGroupRef Id="ShortcutComponents" />
     </Feature>
+
+    <!-- Start the app at every user's sign-in, to the tray, so the profile
+         that was on when that user's last session ended comes back on. With
+         nothing remembered it exits at once (App.AtSignInArgument). -->
+    <Component Id="SignInStart" Directory="InstallFolder" Guid="5e2b9c41-7d3a-4f86-b1c0-2a9e6d8f4b73">
+      <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="ezvpn"
+                     Type="string" Value="&quot;[InstallFolder]Ezvpn.App.exe&quot; --at-sign-in" KeyPath="yes" />
+    </Component>
 
     <!-- The tunnel service: LocalSystem, started at boot and right after the
          install, stopped before its files are replaced or removed. It runs the

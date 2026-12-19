@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Ezvpn.App.Services;
+using Ezvpn.App.ViewModels;
 using Ezvpn.Core;
 using Ezvpn.Core.Interop;
 using Microsoft.UI.Xaml;
@@ -11,7 +12,18 @@ public partial class App : Application
 {
     private const uint MbIconError = 0x10;
 
-    private Window? _window;
+    /// <summary>
+    /// The argument the sign-in start (the MSI's Run entry) passes: open to the
+    /// tray, not the window, and only when there is a profile to turn back on.
+    /// </summary>
+    public const string AtSignInArgument = "--at-sign-in";
+
+    private MainWindow? _window;
+
+    // Held for the process's life: one app per signed-in user (a mock run is
+    // its own). A second launch shows this one's window and exits.
+    private Mutex? _instance;
+    private EventWaitHandle? _showRequest;
 
     public App()
     {
@@ -53,13 +65,44 @@ public partial class App : Application
                 ReportFatalStartup("ezvpn cannot start", ex.Message);
                 return;
             }
+            var atSignIn = Environment.GetCommandLineArgs().Skip(1).Contains(AtSignInArgument);
+            var name = mock ? "ezvpn-app-mock" : "ezvpn-app";
+            _instance = new Mutex(initiallyOwned: true, $@"Local\{name}", out var first);
+            _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{name}-show");
+            if (!first)
+            {
+                // Already running (in the tray, say, since sign-in): show that
+                // one, unless this is the sign-in start itself.
+                if (!atSignIn)
+                {
+                    _showRequest.Set();
+                }
+                Exit();
+                return;
+            }
+            if (atSignIn && (mock || !TunnelsManager.HasProfileToResume()))
+            {
+                // Nothing was on when this user's last session ended.
+                Exit();
+                return;
+            }
             if (mock)
             {
                 SecretStore.UseMemory();
             }
 
             _window = new MainWindow();
-            _window.Activate();
+            var window = _window;
+            ThreadPool.RegisterWaitForSingleObject(
+                _showRequest,
+                (_, _) => window.DispatcherQueue.TryEnqueue(window.ShowMainWindow),
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: false);
+            if (!atSignIn)
+            {
+                _window.Activate();
+            }
         }
         catch (EzvpnException ex)
         {
