@@ -40,10 +40,10 @@
          next to the app's own version (EzvpnAppVersion in Directory.Build.props,
          which is independent of this pin). A local core build (EZVPN_LOCAL_DLL)
          still reports the pinned number: the local DLL carries none. -->
-    <EzvpnReleaseTag Condition="'$(EzvpnReleaseTag)' == ''">v0.0.93</EzvpnReleaseTag>
+    <EzvpnReleaseTag Condition="'$(EzvpnReleaseTag)' == ''">v0.0.96</EzvpnReleaseTag>
     <EzvpnCoreVersion>$(EzvpnReleaseTag.TrimStart('v'))</EzvpnCoreVersion>
     <EzvpnDllZipUrl>https://github.com/flexaccessdev/ezvpn/releases/download/$(EzvpnReleaseTag)/ezvpn-windows.dll.zip</EzvpnDllZipUrl>
-    <EzvpnDllZipSha256>d51cb1a34870bbd33f777812da3442d8ce615e8a20c10fcac8f573c557a9ab16</EzvpnDllZipSha256>
+    <EzvpnDllZipSha256>a541a29482cd074b0b92c3eabc3c48565d93433c7cf56872d8b8a92460d07cc5</EzvpnDllZipSha256>
     <!-- The pin's identity: the checksum too, not just the tag, so a re-pin of the
          same tag to a re-uploaded asset (bump-dll.ps1 rewrites both) also stages afresh. -->
     <_EzvpnPinId>$(EzvpnReleaseTag)</_EzvpnPinId>
