@@ -346,13 +346,15 @@ public sealed class TunnelViewModel : ObservableObject
     /// <summary>Apply a freshly polled status snapshot.</summary>
     public void ApplyStatus(ClientStatus? status)
     {
-        Status = status;
-        // Only downgrade from Connecting/Connected based on the snapshot; a null
-        // snapshot while we still hold the session just means "not connected yet".
-        if (status is not null)
+        // A null snapshot is a poll that failed (it timed out, say) while the
+        // session is still held: keep the last one, standby included, rather
+        // than show a state the tunnel is not in.
+        if (status is null)
         {
-            State = status.IsConnected ? ConnectionState.Connected : ConnectionState.Connecting;
+            return;
         }
+        Status = status;
+        State = status.IsConnected ? ConnectionState.Connected : ConnectionState.Connecting;
     }
 
     /// <summary>
