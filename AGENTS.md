@@ -151,17 +151,19 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
 - Icons: `assets\icon.svg` (the shield/keyhole glyph, shared with ezvpn-apple) is
   the source of truth. `scripts\render-icons.ps1` renders it to the committed
   `src\Ezvpn.App\Assets\ezvpn.ico` (teal, multi-size) plus a gray
-  `ezvpn-gray.ico` via GDI+ — re-run it (needs Windows PowerShell 5.1) only when
-  the SVG changes; CI just uses the committed `.ico`s. The teal `ezvpn.ico` is
-  the `.exe` icon (`<ApplicationIcon>`) and the title-bar icon
-  (`AppWindow.SetIcon`); the tray shows `ezvpn-gray.ico` until the tunnel is
-  connected, then swaps to the teal one.
+  `ezvpn-gray.ico` and an amber `ezvpn-standby.ico` (pause bars in place of the
+  keyhole, ezvpn-apple's standby glyph) via GDI+ — re-run it (needs Windows
+  PowerShell 5.1) only when the SVG or a variant changes; CI just uses the
+  committed `.ico`s. The teal `ezvpn.ico` is the `.exe` icon
+  (`<ApplicationIcon>`) and the title-bar icon (`AppWindow.SetIcon`); the tray
+  shows `ezvpn-gray.ico` until the tunnel is connected, then the teal one, or
+  the amber one while it stands by.
 - The system tray (`Services\TrayIcon.cs`) is hand-rolled on `Shell_NotifyIcon`
   (WinUI 3 has no tray API): it subclasses the window's WndProc for callbacks and
   uses a native `TrackPopupMenuEx` menu. Closing the window hides to the tray;
-  only the tray's Quit exits the process. `SetConnected(bool)` swaps between the
-  teal (connected) and gray (not-connected) icons and `SetTooltip` names the
-  state; `MainWindow` drives both from `TunnelsManager.Current` (the tunnel that
+  only the tray's Quit exits the process. `SetState` swaps between the teal
+  (connected), amber (standby) and gray (not-connected) icons and `SetTooltip`
+  names the state; `MainWindow` drives both from `TunnelsManager.Current` (the tunnel that
   is up or still in setup). The menu lists every profile (picking one connects
   it); Disconnect acts on `Current`, never on the window's selection.
 - User guides live on the website, not in this repo:

@@ -34,6 +34,33 @@ public class ClientStatusTests
         Assert.Equal(0, status.FailedAttempts);
         Assert.Null(status.NextAttemptSecs);
         Assert.Null(status.LastError);
+        Assert.Null(status.Standby);
+    }
+
+    // On standby the session is still connected, its routes withdrawn, and
+    // the reason says which route overlaps which local network.
+    [Fact]
+    public void Parse_StandbyReportsReasonWithNoRoutes()
+    {
+        const string json = """
+        {
+          "role":"client","instance":"default","state":"connected",
+          "server_node_id":"node","device_id":"00000000deadbeef",
+          "connected_since_secs":7,"mode":"ipv4",
+          "assigned_ip":"10.0.0.2","network":"10.0.0.1/32","gateway":"10.0.0.1",
+          "mtu":1280,"routes":[],"routes6":[],
+          "standby":"split-tunnel route 192.168.0.0/16 overlaps current network 192.168.1.0/24 on Ethernet",
+          "connection":null,"custom_relays":[],"bypass_addrs":[]
+        }
+        """;
+
+        var status = ClientStatus.Parse(json);
+        Assert.NotNull(status);
+        Assert.True(status!.IsConnected);
+        Assert.Equal(
+            "split-tunnel route 192.168.0.0/16 overlaps current network 192.168.1.0/24 on Ethernet",
+            status.Standby);
+        Assert.Empty(status.Routes);
     }
 
     // The reconnect loop's progress while down: consecutive failures, when it

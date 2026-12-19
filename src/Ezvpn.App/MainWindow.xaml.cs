@@ -70,14 +70,18 @@ public sealed partial class MainWindow : Window
 
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "ezvpn.ico");
         var grayIconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "ezvpn-gray.ico");
+        var standbyIconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "ezvpn-standby.ico");
         if (File.Exists(iconPath))
         {
             // Title-bar / Alt-Tab icon (the .exe already carries it as its Win32
             // icon via <ApplicationIcon>; this covers the live window too). The
-            // gray variant is only used by the tray, so fall back to the colored
-            // icon for both if it is missing.
+            // gray and standby variants are only used by the tray, so fall back
+            // to the colored icon for either if it is missing.
             AppWindow.SetIcon(iconPath);
-            SetUpTray(iconPath, File.Exists(grayIconPath) ? grayIconPath : iconPath);
+            SetUpTray(
+                iconPath,
+                File.Exists(grayIconPath) ? grayIconPath : iconPath,
+                File.Exists(standbyIconPath) ? standbyIconPath : iconPath);
         }
 
         // Closing the window hides to the tray instead of quitting; the tunnel
@@ -212,11 +216,12 @@ public sealed partial class MainWindow : Window
 
     // --- Tray -----------------------------------------------------------------
 
-    private void SetUpTray(string iconPath, string grayIconPath)
+    private void SetUpTray(string iconPath, string grayIconPath, string standbyIconPath)
     {
         try
         {
-            _tray = new TrayIcon(_hwnd, iconPath, grayIconPath, "ezvpn — not connected", AppInfo.Version);
+            _tray = new TrayIcon(
+                _hwnd, iconPath, grayIconPath, standbyIconPath, "ezvpn — not connected", AppInfo.Version);
         }
         catch (Exception)
         {
@@ -316,7 +321,12 @@ public sealed partial class MainWindow : Window
             return;
         }
         var current = _manager.Current;
-        _tray.SetConnected(current?.IsConnected ?? false);
+        _tray.SetState(current switch
+        {
+            { IsStandby: true } => TrayIcon.State.Standby,
+            { IsConnected: true } => TrayIcon.State.Connected,
+            _ => TrayIcon.State.NotConnected,
+        });
         _tray.SetTooltip(current is null
             ? "ezvpn — not connected"
             : $"ezvpn — {current.Name}: {current.ListStatusText}");

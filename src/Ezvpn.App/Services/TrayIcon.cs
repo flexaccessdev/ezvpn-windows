@@ -33,6 +33,19 @@ public sealed class TrayIcon : IDisposable
     /// <summary>What the context menu shows, captured when it opens.</summary>
     public sealed record MenuState(IReadOnlyList<ProfileItem> Profiles, bool CanDisconnect);
 
+    /// <summary>Which icon the tray shows.</summary>
+    public enum State
+    {
+        /// <summary>Gray: no tunnel is up.</summary>
+        NotConnected,
+
+        /// <summary>Teal: the tunnel is up and routing.</summary>
+        Connected,
+
+        /// <summary>Amber, pause bars: the tunnel is up but on standby.</summary>
+        Standby,
+    }
+
     // Tray callback message (WM_APP range is reserved for app-private messages).
     private const uint WM_TRAYICON = 0x8000 + 1;
     private const uint WM_NULL = 0x0000;
@@ -93,7 +106,8 @@ public sealed class TrayIcon : IDisposable
     private string? _appliedTooltip;
     private IntPtr _connectedIcon;
     private IntPtr _disconnectedIcon;
-    private bool _connected;
+    private IntPtr _standbyIcon;
+    private State _state = State.NotConnected;
     private bool _disposed;
 
     /// <summary>Left-click on the icon (toggle the window).</summary>
@@ -118,25 +132,28 @@ public sealed class TrayIcon : IDisposable
     /// <param name="disconnectedIconPath">
     /// Path to the (gray) .ico shown while not connected; the tray starts here.
     /// </param>
+    /// <param name="standbyIconPath">Path to the (amber) .ico shown on standby.</param>
     /// <param name="tooltip">Hover tooltip (truncated to 127 chars by the shell).</param>
     /// <param name="versionLabel">
     /// Optional version string shown as a disabled header at the top of the
     /// context menu (e.g. "v0.1.0"). Omitted from the menu when null/empty.
     /// </param>
-    public TrayIcon(IntPtr hwnd, string connectedIconPath, string disconnectedIconPath, string tooltip, string? versionLabel = null)
+    public TrayIcon(
+        IntPtr hwnd, string connectedIconPath, string disconnectedIconPath, string standbyIconPath,
+        string tooltip, string? versionLabel = null)
     {
         _hwnd = hwnd;
         _versionLabel = versionLabel;
 
-        _connectedIcon = LoadTrayIcon(connectedIconPath);
         try
         {
+            _connectedIcon = LoadTrayIcon(connectedIconPath);
             _disconnectedIcon = LoadTrayIcon(disconnectedIconPath);
+            _standbyIcon = LoadTrayIcon(standbyIconPath);
         }
         catch
         {
-            DestroyIcon(_connectedIcon);
-            _connectedIcon = IntPtr.Zero;
+            DestroyIcons();
             throw;
         }
 
@@ -159,10 +176,7 @@ public sealed class TrayIcon : IDisposable
             // Roll back the partial initialization so we don't leak the icons or
             // leave the window permanently subclassed for an icon that isn't there.
             SetWindowLongPtr(_hwnd, GWLP_WNDPROC, _oldWndProc);
-            DestroyIcon(_connectedIcon);
-            DestroyIcon(_disconnectedIcon);
-            _connectedIcon = IntPtr.Zero;
-            _disconnectedIcon = IntPtr.Zero;
+            DestroyIcons();
             throw new InvalidOperationException("Shell_NotifyIcon(NIM_ADD) failed to register the tray icon.");
         }
 
@@ -190,19 +204,39 @@ public sealed class TrayIcon : IDisposable
     }
 
     /// <summary>
-    /// Switch the tray icon between the connected (teal) and not-connected (gray)
-    /// variants. No-op if the state is unchanged.
+    /// Switch the tray icon to the connected (teal), standby (amber) or
+    /// not-connected (gray) variant. No-op if the state is unchanged.
     /// </summary>
-    public void SetConnected(bool connected)
+    public void SetState(State state)
     {
-        if (_disposed || connected == _connected)
+        if (_disposed || state == _state)
         {
             return;
         }
-        _connected = connected;
-        _data.hIcon = connected ? _connectedIcon : _disconnectedIcon;
+        _state = state;
+        _data.hIcon = state switch
+        {
+            State.Connected => _connectedIcon,
+            State.Standby => _standbyIcon,
+            _ => _disconnectedIcon,
+        };
         _data.uFlags = NIF_ICON;
         Shell_NotifyIcon(NIM_MODIFY, ref _data);
+    }
+
+    /// <summary>Destroy whichever icons are loaded.</summary>
+    private void DestroyIcons()
+    {
+        foreach (var icon in new[] { _connectedIcon, _disconnectedIcon, _standbyIcon })
+        {
+            if (icon != IntPtr.Zero)
+            {
+                DestroyIcon(icon);
+            }
+        }
+        _connectedIcon = IntPtr.Zero;
+        _disconnectedIcon = IntPtr.Zero;
+        _standbyIcon = IntPtr.Zero;
     }
 
     /// <summary>Update the hover tooltip (e.g. to reflect connection state).</summary>
@@ -321,16 +355,7 @@ public sealed class TrayIcon : IDisposable
         {
             SetWindowLongPtr(_hwnd, GWLP_WNDPROC, _oldWndProc);
         }
-        if (_connectedIcon != IntPtr.Zero)
-        {
-            DestroyIcon(_connectedIcon);
-            _connectedIcon = IntPtr.Zero;
-        }
-        if (_disconnectedIcon != IntPtr.Zero)
-        {
-            DestroyIcon(_disconnectedIcon);
-            _disconnectedIcon = IntPtr.Zero;
-        }
+        DestroyIcons();
     }
 
     private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);

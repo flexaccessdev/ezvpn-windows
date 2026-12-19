@@ -1,8 +1,9 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Renders assets\icon.svg into src\Ezvpn.App\Assets\ezvpn.ico (teal) and
-    ezvpn-gray.ico (a desaturated "disconnected" variant).
+    Renders assets\icon.svg into src\Ezvpn.App\Assets\ezvpn.ico (teal),
+    ezvpn-gray.ico (a desaturated "disconnected" variant) and ezvpn-standby.ico
+    (amber, pause bars in place of the keyhole).
 
 .DESCRIPTION
     The Windows analogue of ezvpn-apple\scripts\render-icons.swift: it turns the
@@ -10,9 +11,10 @@
     glyph on a teal gradient) into a multi-resolution .ico for the app/taskbar
     icon, the window title-bar icon, and the system-tray icon.
 
-    Two icons are produced from the same geometry, differing only in the
-    background gradient: the teal ezvpn.ico (the app/connected icon) and a gray
-    ezvpn-gray.ico that the tray shows while the tunnel is not connected.
+    Three icons are produced from the same shield: the teal ezvpn.ico (the
+    app/connected icon), a gray ezvpn-gray.ico that the tray shows while the
+    tunnel is not connected, and an amber ezvpn-standby.ico for standby, whose
+    pause bars (the Apple app's standby glyph) tell it apart without colour.
 
     There is no ImageMagick/Inkscape dependency: the icon's geometry is simple and
     fully known, so it is drawn directly with GDI+ (System.Drawing) via Windows
@@ -34,6 +36,7 @@ Add-Type -AssemblyName System.Drawing
 $repoRoot     = Split-Path -Parent $PSScriptRoot
 $icoPath      = Join-Path $repoRoot 'src\Ezvpn.App\Assets\ezvpn.ico'
 $icoGrayPath  = Join-Path $repoRoot 'src\Ezvpn.App\Assets\ezvpn-gray.ico'
+$icoStandbyPath = Join-Path $repoRoot 'src\Ezvpn.App\Assets\ezvpn-standby.ico'
 
 # --- Geometry (1024x1024 space, mirrors assets\icon.svg) ---------------------
 # NB: this must NOT be a single letter like $S — PowerShell variable names are
@@ -50,6 +53,10 @@ $tealBottom = [System.Drawing.Color]::FromArgb(255, [int](0.02*255), [int](0.40*
 # the white shield/keyhole glyph still reads at 16 px.
 $grayTop    = [System.Drawing.Color]::FromArgb(255, 150, 150, 150)
 $grayBottom = [System.Drawing.Color]::FromArgb(255, 90, 90, 90)
+
+# Amber gradient for the standby tray variant, dark enough for the white glyph.
+$amberTop    = [System.Drawing.Color]::FromArgb(255, 214, 150, 0)
+$amberBottom = [System.Drawing.Color]::FromArgb(255, 150, 95, 0)
 
 $strokeW = 51.2   # shield stroke width in 1024-space
 
@@ -82,7 +89,8 @@ function New-ShieldPath([double]$k) {
     return $p
 }
 
-function Render-Size([int]$size, $bgTop, $bgBottom) {
+# $glyph: 'keyhole' (the app icon) or 'pause' (standby).
+function Render-Size([int]$size, $bgTop, $bgBottom, [string]$glyph) {
     $k = $size / $CanvasSize
     $bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -113,6 +121,21 @@ function Render-Size([int]$size, $bgTop, $bgBottom) {
 
         $wb = New-Object System.Drawing.SolidBrush $white
 
+        if ($glyph -eq 'pause') {
+            # Two pause bars, as ezvpn-apple's MenuBarStandbyIcon: x 440 and
+            # 532.8, y 400, w 51.2, h 214.4, fully rounded ends — drawn as
+            # round-capped strokes along each bar's centre line.
+            $bar = New-Object System.Drawing.Pen $white, ([single](51.2 * $k))
+            $bar.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+            $bar.EndCap   = [System.Drawing.Drawing2D.LineCap]::Round
+            foreach ($x in 465.6, 558.4) {
+                $g.DrawLine($bar, (PF $x 425.6 $k), (PF $x 588.8 $k))
+            }
+            $bar.Dispose()
+            $wb.Dispose()
+            return $bmp
+        }
+
         # Keyhole circle: cx 512 cy 460.8 r 66.56
         $r = 66.56 * $k
         $g.FillEllipse($wb, [single]((512.0*$k) - $r), [single]((460.8*$k) - $r), [single](2*$r), [single](2*$r))
@@ -133,11 +156,11 @@ function Render-Size([int]$size, $bgTop, $bgBottom) {
 }
 
 # Render every frame at the given gradient, then pack them into a single .ico.
-function Write-Ico([string]$path, $bgTop, $bgBottom) {
+function Write-Ico([string]$path, $bgTop, $bgBottom, [string]$glyph = 'keyhole') {
     $sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
     $frames = @()
     foreach ($dim in $sizes) {
-        $bmp = Render-Size $dim $bgTop $bgBottom
+        $bmp = Render-Size $dim $bgTop $bgBottom $glyph
         $ms = New-Object System.IO.MemoryStream
         $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
         $frames += ,@{ Size = $dim; Bytes = $ms.ToArray() }
@@ -178,3 +201,4 @@ function Write-Ico([string]$path, $bgTop, $bgBottom) {
 
 Write-Ico $icoPath     $tealTop $tealBottom
 Write-Ico $icoGrayPath $grayTop $grayBottom
+Write-Ico $icoStandbyPath $amberTop $amberBottom 'pause'
