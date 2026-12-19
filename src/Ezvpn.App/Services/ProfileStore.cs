@@ -33,6 +33,10 @@ public sealed class ProfileStore
 
     private string PathFor(Guid id) => Path.Combine(_dir, id.ToString("N") + ".json");
 
+    /// <summary>Whether a real (not mock) profile with this id is saved, without loading the store.</summary>
+    public static bool Exists(Guid id) =>
+        File.Exists(Path.Combine(AppPaths.DataDirectory, "profiles", id.ToString("N") + ".json"));
+
     public IReadOnlyList<TunnelProfile> LoadAll()
     {
         var result = new List<TunnelProfile>();

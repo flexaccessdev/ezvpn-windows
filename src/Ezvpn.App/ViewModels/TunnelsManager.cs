@@ -20,11 +20,21 @@ public sealed class TunnelsManager : ObservableObject
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
+    // A resume at sign-in may come before the network is up, when a start
+    // fails at once (the core's endpoint never comes online): it tries again
+    // this often, for this long, then leaves the error showing.
+    private static readonly TimeSpan ResumeRetryDelay = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ResumeRetryFor = TimeSpan.FromMinutes(5);
+
     private readonly ProfileStore _store;
+    private readonly ResumeState _resume;
     private readonly DispatcherQueue _dispatcher;
     private readonly DispatcherQueueTimer _timer;
 
     private ServiceTunnel? _session;
+    // The session whose profile is remembered for the next sign-in: it is,
+    // once it has connected.
+    private ServiceTunnel? _rememberedSession;
     private TunnelViewModel? _active;
 
     // The tunnel whose start is still running in the service (setup, before
@@ -63,6 +73,7 @@ public sealed class TunnelsManager : ObservableObject
     {
         _dispatcher = dispatcher;
         _store = new ProfileStore(mock: SecretStore.IsMemory);
+        _resume = new ResumeState(SecretStore.IsMemory ? null : AppPaths.ResumeFile);
         AuthKeys = new AuthKeyStore(new CredentialAuthKeyStore(SecretStore.Backend), AuthKey.Check);
 
         foreach (var profile in _store.LoadAll())
@@ -195,6 +206,7 @@ public sealed class TunnelsManager : ObservableObject
     /// <summary>Disconnect (if active), then delete the profile and its secrets.</summary>
     public void Delete(TunnelViewModel vm)
     {
+        Forget(vm);
         if (ReferenceEquals(Current, vm))
         {
             DisconnectInternal();
@@ -216,6 +228,92 @@ public sealed class TunnelsManager : ObservableObject
 
         Tunnels.Remove(vm);
         RefreshCurrentMarkers();
+    }
+
+    // --- Back on at sign-in ----------------------------------------------------
+
+    /// <summary>
+    /// Turn the remembered profile back on (see <see cref="ResumeState"/>): the
+    /// one that was on when the app last ran, unless the user turned it off.
+    /// The app runs at sign-in for this. A start that fails is tried again for
+    /// a while, since the network may not be up yet; anything the user does
+    /// meanwhile (another profile, a disconnect, Quit) ends that.
+    /// </summary>
+    public async Task ResumeAsync()
+    {
+        var id = _resume.Load();
+        var vm = Tunnels.FirstOrDefault(t => t.Profile.Id == id);
+        if (vm is null || Current is not null)
+        {
+            return;
+        }
+        var giveUpAt = DateTimeOffset.UtcNow + ResumeRetryFor;
+        while (true)
+        {
+            await ConnectAsync(vm).ConfigureAwait(true);
+            if (!StillResuming() || DateTimeOffset.UtcNow >= giveUpAt)
+            {
+                return;
+            }
+            // Between attempts it stays the current, connecting profile, so
+            // Disconnect (window and tray) turns it off and ends the retries.
+            _pending = vm;
+            vm.SetConnecting();
+            RefreshCurrentMarkers();
+            await Task.Delay(ResumeRetryDelay).ConfigureAwait(true);
+            if (!StillResuming())
+            {
+                return;
+            }
+        }
+
+        // Up, superseded, turned off, or exiting: done.
+        bool StillResuming() => !_shuttingDown && _session is null
+            && (Current is null || ReferenceEquals(_pending, vm))
+            && _resume.Load() == vm.Profile.Id && Tunnels.Contains(vm);
+    }
+
+    /// <summary>Whether a profile is remembered for a sign-in (read before the window exists).</summary>
+    public static bool HasProfileToResume() =>
+        new ResumeState(AppPaths.ResumeFile).Load() is { } id && ProfileStore.Exists(id);
+
+    private void Remember(TunnelViewModel vm)
+    {
+        try
+        {
+            _resume.Remember(vm.Profile.Id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The tunnel is up; it just won't come back by itself at sign-in.
+        }
+    }
+
+    private void ForgetAllBut(TunnelViewModel vm)
+    {
+        if (_resume.Load() is { } id && id != vm.Profile.Id)
+        {
+            try
+            {
+                _resume.Forget(id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best effort, as Remember.
+            }
+        }
+    }
+
+    private void Forget(TunnelViewModel vm)
+    {
+        try
+        {
+            _resume.Forget(vm.Profile.Id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort, as Remember.
+        }
     }
 
     /// <summary>The current stored relay token for a profile, or null if none.</summary>
@@ -337,6 +435,9 @@ public sealed class TunnelsManager : ObservableObject
         {
             return;
         }
+        // Another profile picked: the remembered one is off now, whether or
+        // not this one connects (a resume still retrying it stops).
+        ForgetAllBut(vm);
 
         // Switching from another tunnel: detach it now, and wait for its
         // teardown only after claiming this attempt below — they share the
@@ -481,6 +582,8 @@ public sealed class TunnelsManager : ObservableObject
     /// </summary>
     public void Disconnect(TunnelViewModel vm)
     {
+        // Turned off by the user: it stays off at the next sign-in too.
+        Forget(vm);
         if (ReferenceEquals(Current, vm))
         {
             DisconnectInternal();
@@ -647,6 +750,11 @@ public sealed class TunnelsManager : ObservableObject
                     return;
                 }
                 _active.ApplyStatus(status);
+                if (_active.State == ConnectionState.Connected && !ReferenceEquals(_rememberedSession, session))
+                {
+                    _rememberedSession = session;
+                    Remember(_active);
+                }
             }
             while (_pollAgain);
         }

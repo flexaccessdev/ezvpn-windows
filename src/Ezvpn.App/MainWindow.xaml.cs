@@ -67,6 +67,9 @@ public sealed partial class MainWindow : Window
         // Find out now whether the tunnel service answers, so a missing one is
         // on screen before the first Connect fails on it.
         _ = _manager.CheckServiceAsync();
+        // The profile that was on when the app last ran comes back on, unless
+        // the user turned it off (the app runs at sign-in for this).
+        _ = _manager.ResumeAsync();
 
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "ezvpn.ico");
         var grayIconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "ezvpn-gray.ico");
@@ -344,7 +347,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ShowMainWindow()
+    public void ShowMainWindow()
     {
         AppWindow.Show();
         Activate();
