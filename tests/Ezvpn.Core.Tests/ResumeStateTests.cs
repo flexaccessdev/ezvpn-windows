@@ -48,4 +48,24 @@ public sealed class ResumeStateTests : IDisposable
         File.WriteAllText(path, "not a guid");
         Assert.Null(new ResumeState(path).Load());
     }
+
+    [Fact]
+    public void AForgetThatCannotDeleteTheFileStillCountsForThisRun()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // an open file blocks a delete only on Windows
+        }
+        var path = Path.Combine(_dir, "resume");
+        var state = new ResumeState(path);
+        var id = Guid.NewGuid();
+        state.Remember(id);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => state.Forget(id));
+        }
+        Assert.Null(state.Load());
+        // The file is still there for the next run.
+        Assert.Equal(id, new ResumeState(path).Load());
+    }
 }

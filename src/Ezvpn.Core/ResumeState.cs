@@ -6,37 +6,43 @@ namespace Ezvpn.Core;
 /// a sign-out or a shutdown leaves it remembered, which is what brings the
 /// VPN back at the next sign-in. One small file holding the profile id; a
 /// missing or unreadable file is nothing remembered. Without a path (a mock
-/// keychain run) it lives in memory only.
+/// keychain run) it lives in memory only. The file is read once: from then on
+/// this instance's own copy answers, so a write or delete that fails (and
+/// throws) still counts for the rest of the run.
 /// </summary>
 public sealed class ResumeState
 {
     private readonly string? _path;
     private Guid? _memory;
+    private bool _loaded;
 
     public ResumeState(string? path) => _path = path;
 
     /// <summary>The remembered profile, or null.</summary>
     public Guid? Load()
     {
-        if (_path is null)
+        if (_path is null || _loaded)
         {
             return _memory;
         }
+        _loaded = true;
         try
         {
-            return Guid.TryParse(File.ReadAllText(_path).Trim(), out var id) && id != Guid.Empty ? id : null;
+            _memory = Guid.TryParse(File.ReadAllText(_path).Trim(), out var id) && id != Guid.Empty ? id : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return null;
+            _memory = null;
         }
+        return _memory;
     }
 
     public void Remember(Guid id)
     {
+        _memory = id;
+        _loaded = true;
         if (_path is null)
         {
-            _memory = id;
             return;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -52,9 +58,9 @@ public sealed class ResumeState
         {
             return;
         }
+        _memory = null;
         if (_path is null)
         {
-            _memory = null;
             return;
         }
         File.Delete(_path);
