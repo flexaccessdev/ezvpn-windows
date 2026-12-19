@@ -160,12 +160,14 @@ The Rust core + C FFI live in the `../ezvpn` repo (`src/ffi_windows.rs`,
   the amber one while it stands by.
 - **Back on at sign-in.** The profile that connected last is remembered
   (`Ezvpn.Core.ResumeState`, `%LOCALAPPDATA%\ezvpn\resume`; in memory for a
-  mock run) until the user disconnects it or deletes it; a Quit, a sign-out or
-  a shutdown leaves it. The MSI's `HKLM\…\Run` value starts the app at every
+  mock run) once its status first shows Connected (`ezvpn_start` returns
+  before that), until the user disconnects it, deletes it or picks another
+  profile; a Quit, a sign-out or a shutdown leaves it. The MSI's `HKLM\…\Run` value starts the app at every
   user's sign-in with `--at-sign-in` (`App.AtSignInArgument`): it exits at
   once with nothing remembered, else opens to the tray and connects it, trying
   again every 10 s for 5 minutes while the start fails (no network yet, the
-  service not up). Every launch resumes the same way. The app is one instance
+  service not up); between tries it stays Connecting, so Disconnect ends
+  them. Every launch resumes the same way. The app is one instance
   per user (`Local\ezvpn-app` mutex; a mock run has its own): a second launch
   shows the first one's window through the `Local\ezvpn-app-show` event and
   exits.

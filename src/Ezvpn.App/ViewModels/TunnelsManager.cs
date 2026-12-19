@@ -32,6 +32,9 @@ public sealed class TunnelsManager : ObservableObject
     private readonly DispatcherQueueTimer _timer;
 
     private ServiceTunnel? _session;
+    // The session whose profile is remembered for the next sign-in: it is,
+    // once it has connected.
+    private ServiceTunnel? _rememberedSession;
     private TunnelViewModel? _active;
 
     // The tunnel whose start is still running in the service (setup, before
@@ -252,6 +255,11 @@ public sealed class TunnelsManager : ObservableObject
             {
                 return;
             }
+            // Between attempts it stays the current, connecting profile, so
+            // Disconnect (window and tray) turns it off and ends the retries.
+            _pending = vm;
+            vm.SetConnecting();
+            RefreshCurrentMarkers();
             await Task.Delay(ResumeRetryDelay).ConfigureAwait(true);
             if (!StillResuming())
             {
@@ -259,9 +267,10 @@ public sealed class TunnelsManager : ObservableObject
             }
         }
 
-        // Up (or coming up), superseded, turned off, or exiting: done.
-        bool StillResuming() => !_shuttingDown && Current is null && _resume.Load() == vm.Profile.Id
-            && Tunnels.Contains(vm);
+        // Up, superseded, turned off, or exiting: done.
+        bool StillResuming() => !_shuttingDown && _session is null
+            && (Current is null || ReferenceEquals(_pending, vm))
+            && _resume.Load() == vm.Profile.Id && Tunnels.Contains(vm);
     }
 
     /// <summary>Whether a profile is remembered for a sign-in (read before the window exists).</summary>
@@ -277,6 +286,21 @@ public sealed class TunnelsManager : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The tunnel is up; it just won't come back by itself at sign-in.
+        }
+    }
+
+    private void ForgetAllBut(TunnelViewModel vm)
+    {
+        if (_resume.Load() is { } id && id != vm.Profile.Id)
+        {
+            try
+            {
+                _resume.Forget(id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best effort, as Remember.
+            }
         }
     }
 
@@ -411,6 +435,9 @@ public sealed class TunnelsManager : ObservableObject
         {
             return;
         }
+        // Another profile picked: the remembered one is off now, whether or
+        // not this one connects (a resume still retrying it stops).
+        ForgetAllBut(vm);
 
         // Switching from another tunnel: detach it now, and wait for its
         // teardown only after claiming this attempt below — they share the
@@ -501,7 +528,6 @@ public sealed class TunnelsManager : ObservableObject
             _session = session;
             _pending = null;
             _active = vm;
-            Remember(vm);
             OnPropertyChanged(nameof(Active));
             RefreshCurrentMarkers();
             _timer.Start();
@@ -724,6 +750,11 @@ public sealed class TunnelsManager : ObservableObject
                     return;
                 }
                 _active.ApplyStatus(status);
+                if (_active.State == ConnectionState.Connected && !ReferenceEquals(_rememberedSession, session))
+                {
+                    _rememberedSession = session;
+                    Remember(_active);
+                }
             }
             while (_pollAgain);
         }
