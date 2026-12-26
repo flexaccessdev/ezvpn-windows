@@ -36,6 +36,9 @@ public sealed partial class AuthKeysDialog : ContentDialog
     /// </summary>
     private Button? _flyoutButton;
 
+    // Whether the message bar is showing a failed copy (cleared by the next good one).
+    private bool _showingCopyError;
+
     public AuthKeysDialog(AuthKeyStore store)
     {
         InitializeComponent();
@@ -164,7 +167,9 @@ public sealed partial class AuthKeysDialog : ContentDialog
         if (CopyFeedback.CopyAndFlash(button, key.PublicKeyId) is { } copyError)
         {
             ShowCopyError(copyError);
+            return;
         }
+        ClearCopyError();
     }
 
     /// <summary>Remember which row's flyout is being shown.</summary>
@@ -236,9 +241,14 @@ public sealed partial class AuthKeysDialog : ContentDialog
         {
             var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
             package.SetText(key.Secret);
-            Clipboard.SetContentWithOptions(
-                package,
-                new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
+            // Unlike SetContent, this reports a failure by returning false.
+            if (!Clipboard.SetContentWithOptions(
+                    package,
+                    new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false }))
+            {
+                ShowCopyError();
+                return;
+            }
         }
         catch (Exception ex)
         {
@@ -248,6 +258,7 @@ public sealed partial class AuthKeysDialog : ContentDialog
             return;
         }
         CopyFeedback.Flash(_flyoutButton);
+        ClearCopyError();
     }
 
     private void OnDeleteKey(object sender, RoutedEventArgs args)
@@ -307,14 +318,29 @@ public sealed partial class AuthKeysDialog : ContentDialog
 
     // --- Messages ---------------------------------------------------------------
 
-    private void ShowCopyError(string reason) =>
-        ShowError($"Couldn't copy to the clipboard. Another app may be using it. Try again. ({reason})");
+    private void ShowCopyError(string? reason = null)
+    {
+        ShowError("Couldn't copy to the clipboard. Another app may be using it. Try again." +
+            (reason is null ? "" : $" ({reason})"));
+        _showingCopyError = true;
+    }
+
+    /// <summary>Close a failed copy's message, and only that, once a copy succeeds.</summary>
+    private void ClearCopyError()
+    {
+        if (_showingCopyError)
+        {
+            MessageBar.IsOpen = false;
+            _showingCopyError = false;
+        }
+    }
 
     private void ShowError(string message) =>
         ShowMessage(InfoBarSeverity.Error, "Can't do that", message);
 
     private void ShowMessage(InfoBarSeverity severity, string title, string message)
     {
+        _showingCopyError = false;
         MessageBar.Severity = severity;
         MessageBar.Title = title;
         MessageBar.Message = message;
