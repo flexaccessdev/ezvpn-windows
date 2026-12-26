@@ -239,8 +239,8 @@ public sealed partial class TunnelEditDialog : ContentDialog
     {
         if (KeyBox.SelectedItem is AuthKeyStore.Key key)
         {
-            // The public key ID line is trimmed and not selectable, so a failed
-            // copy has to say so: there is no other way to get the ID from here.
+            // Say when a copy failed: the clipboard still holds whatever was
+            // there before, which would be pasted in the ID's place.
             if (CopyFeedback.CopyAndFlash(sender as Button, key.PublicKeyId) is { } copyError)
             {
                 ShowError("Couldn't copy the public key ID", $"Another app may be using the clipboard. Try again. ({copyError})");

@@ -12,8 +12,14 @@
     Opened="OnOpened"
     PrimaryButtonClick="OnPrimaryButtonClick">
 
+    <ContentDialog.Resources>
+        <!-- As wide as the auth keys dialog: a whole public key ID (81
+             characters) fits on one line beside its copy button. -->
+        <x:Double x:Key="ContentDialogMaxWidth">700</x:Double>
+    </ContentDialog.Resources>
+
     <ScrollViewer x:Name="FormScroller">
-        <StackPanel Spacing="14" MinWidth="460" Padding="0,0,12,0">
+        <StackPanel Spacing="14" MinWidth="650" Padding="0,0,12,0">
 
             <InfoBar x:Name="ErrorBar" IsOpen="False" Severity="Error" IsClosable="False" />
 
@@ -47,8 +53,8 @@
                             VerticalAlignment="Bottom" Click="OnManageKeys" />
                 </Grid>
 
-                <!-- The key's public key ID: one trimmed line, copied whole
-                     with the button. -->
+                <!-- The key's public key ID, wrapped and never trimmed, so it
+                     can be compared with the server's file and log. -->
                 <Grid x:Name="PublicKeyIdRow" ColumnSpacing="8" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -59,7 +65,7 @@
                                    Style="{ThemeResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock x:Name="PublicKeyIdText" FontFamily="Consolas"
-                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                   TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                    Style="{ThemeResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>

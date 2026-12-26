@@ -7,7 +7,8 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.System;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Ezvpn.App.Views;
 
@@ -17,9 +18,9 @@ namespace Ezvpn.App.Views;
 /// Windows counterpart of the Apple/Android "Keys" screen.
 ///
 /// Public key IDs (<c>mldsa87-id:…</c>, what the server's
-/// authorized_clients file lists) show unmasked — they are not secrets; secrets never render —
-/// copying one goes straight to the clipboard, behind a confirmation. Every
-/// action is inline (rename in place, confirmation flyouts) because WinUI allows
+/// authorized_clients file lists) show whole and unmasked — they are not secrets;
+/// secrets never render — copying one goes straight to the clipboard, behind a
+/// confirmation. Renaming and the confirmations are flyouts because WinUI allows
 /// only one <see cref="ContentDialog"/> open at a time, so the nested prompts
 /// the other platforms use are not available here.
 /// </summary>
@@ -28,18 +29,12 @@ public sealed partial class AuthKeysDialog : ContentDialog
     private readonly AuthKeyStore _store;
 
     /// <summary>
-    /// Set while <see cref="Rebuild"/> tears the rows down. Removing a row that
-    /// holds focus raises <c>LostFocus</c> on its name box, which would re-enter
-    /// the rename path (and rebuild again) for a name that just committed.
+    /// The row button whose flyout is open; its Tag carries the key id. Captured
+    /// when the flyout opens rather than bound inside it, because flyout content
+    /// is hosted outside the row's visual tree and does not reliably inherit its
+    /// DataContext.
     /// </summary>
-    private bool _rebuilding;
-
-    /// <summary>
-    /// The key whose confirmation flyout is open. Captured when the flyout opens
-    /// rather than bound inside it, because flyout content is hosted outside the
-    /// row's visual tree and does not reliably inherit its DataContext.
-    /// </summary>
-    private string? _confirmKeyId;
+    private Button? _flyoutButton;
 
     public AuthKeysDialog(AuthKeyStore store)
     {
@@ -60,32 +55,71 @@ public sealed partial class AuthKeysDialog : ContentDialog
     /// <summary>The keys on screen; rebuilt wholesale after every mutation.</summary>
     private ObservableCollection<AuthKeyStore.Key> Keys { get; } = new();
 
+    /// <summary>Whether the add form takes a pasted secret rather than generating one.</summary>
+    private bool EntersExistingKey => NewKeySource.SelectedIndex == 1;
+
     private void Rebuild()
     {
-        _rebuilding = true;
-        try
+        Keys.Clear();
+        foreach (var key in _store.Keys)
         {
-            Keys.Clear();
-            foreach (var key in _store.Keys)
-            {
-                Keys.Add(key);
-            }
-        }
-        finally
-        {
-            _rebuilding = false;
+            Keys.Add(key);
         }
 
         var empty = Keys.Count == 0;
-        EmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        // An empty list that wasn't read in full may well have keys stored.
+        EmptyText.Visibility = empty && _store.LoadError is null ? Visibility.Visible : Visibility.Collapsed;
         KeyList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void OnAddKey(object sender, RoutedEventArgs args)
+    // With no keys, adding one is the only thing to do here.
+    private void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
-        // A blank secret means "generate one for me"; anything else is an import.
-        var secret = NewSecretBox.Password;
-        if (string.IsNullOrWhiteSpace(secret))
+        if (Keys.Count == 0)
+        {
+            NewNameBox.Focus(FocusState.Programmatic);
+        }
+    }
+
+    // --- Adding a key -----------------------------------------------------------
+
+    // Also raised while the XAML is still loading, before the controls declared
+    // after the choice exist; they start out matching its default.
+    private void OnNewKeySourceChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (ExistingKeyPanel is null || AddKeyButton is null)
+        {
+            return;
+        }
+        ExistingKeyPanel.Visibility = EntersExistingKey ? Visibility.Visible : Visibility.Collapsed;
+        AddKeyButton.Content = EntersExistingKey ? "Add key" : "Generate key";
+    }
+
+    private void OnNewKeyKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (IsEnterPress(args))
+        {
+            args.Handled = true;
+            AddKey();
+        }
+    }
+
+    private void OnAddKey(object sender, RoutedEventArgs args) => AddKey();
+
+    private void AddKey()
+    {
+        string secret;
+        if (EntersExistingKey)
+        {
+            secret = NewSecretBox.Password;
+            if (string.IsNullOrWhiteSpace(secret))
+            {
+                ShowError("Enter the secret key (mldsa87-sec:…), or choose to generate a new key.");
+                NewSecretBox.Focus(FocusState.Programmatic);
+                return;
+            }
+        }
+        else
         {
             var generated = AuthKey.Generate();
             if (generated is null)
@@ -96,71 +130,92 @@ public sealed partial class AuthKeysDialog : ContentDialog
             secret = generated.SecretKey;
         }
 
-        var error = _store.Add(NewNameBox.Text, secret, out _);
+        var error = _store.Add(NewNameBox.Text, secret, out var added);
         if (error is not null)
         {
             ShowError(error);
+            if (string.IsNullOrWhiteSpace(NewNameBox.Text))
+            {
+                NewNameBox.Focus(FocusState.Programmatic);
+            }
             return;
         }
 
         NewNameBox.Text = "";
         NewSecretBox.Password = "";
-        ErrorBar.IsOpen = false;
+        NewKeySource.SelectedIndex = 0;
         Rebuild();
+        ShowMessage(InfoBarSeverity.Success, $"Added “{added!.Name}”",
+            "Copy its public key ID and add it to the server's authorized_clients file.");
+        // The new row can be scrolled out of view: the list is sorted by name.
+        // It has no container until the next layout pass.
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            (KeyList.ContainerFromItem(added) as UIElement)?.StartBringIntoView());
     }
 
-    /// <summary>
-    /// Commit an in-place rename. On failure the box goes back to the stored
-    /// name, so what is on screen is always what is stored.
-    /// </summary>
-    private void OnKeyNameLostFocus(object sender, RoutedEventArgs args)
-    {
-        if (_rebuilding || sender is not TextBox { Tag: string id } box)
-        {
-            return;
-        }
-
-        // Merely leaving a name box is not a rename. Rebuilding anyway would
-        // tear down every row, including the copy/delete button the user is in
-        // the middle of clicking (the click moves focus here first), swallowing
-        // the action they asked for.
-        var current = _store.Find(id)?.Name;
-        if (current is not null && box.Text.Trim() == current)
-        {
-            box.Text = current;
-            return;
-        }
-
-        var error = _store.Rename(id, box.Text);
-        if (error is not null)
-        {
-            ShowError(error);
-            box.Text = _store.Find(id)?.Name ?? box.Text;
-            return;
-        }
-        // A real rename does have to rebuild (the list is sorted by name), but
-        // only once the input event that moved focus has been delivered.
-        DispatcherQueue.TryEnqueue(Rebuild);
-    }
-
-    private void OnKeyNameKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (args.Key != VirtualKey.Enter)
-        {
-            return;
-        }
-        args.Handled = true;
-        // Move focus off the box so the rename commits through LostFocus — one
-        // code path for both ways of finishing an edit.
-        AddKeyButton.Focus(FocusState.Programmatic);
-    }
+    // --- Row actions ------------------------------------------------------------
 
     private void OnCopyPublicKeyId(object sender, RoutedEventArgs args)
     {
-        if (KeyFor(sender) is { } key && CopyToClipboard(key.PublicKeyId))
+        if (sender is not Button { Tag: string id } button || _store.Find(id) is not { } key)
         {
-            CopyFeedback.Flash(sender as Button);
+            return;
         }
+        if (CopyFeedback.CopyAndFlash(button, key.PublicKeyId) is { } copyError)
+        {
+            ShowCopyError(copyError);
+        }
+    }
+
+    /// <summary>Remember which row's flyout is being shown.</summary>
+    private void OnKeyFlyoutOpening(object? sender, object args) =>
+        _flyoutButton = (sender as FlyoutBase)?.Target as Button;
+
+    private void OnRenameFlyoutOpening(object? sender, object args)
+    {
+        OnKeyFlyoutOpening(sender, args);
+        if (sender is Flyout { Content: Panel panel })
+        {
+            var box = panel.Children.OfType<TextBox>().Single();
+            box.Text = _store.Find(_flyoutButton?.Tag as string)?.Name ?? "";
+            box.SelectAll();
+            panel.Children.OfType<TextBlock>().Single().Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnRenameKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (IsEnterPress(args))
+        {
+            args.Handled = true;
+            OnRename(sender, args);
+        }
+    }
+
+    /// <summary>
+    /// Rename the key to what the flyout's box says (from its button, or Enter in
+    /// the box). A refused name keeps the flyout open, with the reason in it.
+    /// </summary>
+    private void OnRename(object sender, RoutedEventArgs args)
+    {
+        if ((sender as FrameworkElement)?.Parent is not Panel panel
+            || _flyoutButton?.Tag is not string id)
+        {
+            return;
+        }
+
+        var box = panel.Children.OfType<TextBox>().Single();
+        if (_store.Rename(id, box.Text) is { } error)
+        {
+            var reason = panel.Children.OfType<TextBlock>().Single();
+            reason.Text = error;
+            reason.Visibility = Visibility.Visible;
+            box.Focus(FocusState.Programmatic);
+            return;
+        }
+        CloseFlyout(sender);
+        MessageBar.IsOpen = false;
+        Rebuild();
     }
 
     /// <summary>
@@ -170,39 +225,35 @@ public sealed partial class AuthKeysDialog : ContentDialog
     /// other machines. The Apple app's expiring pasteboard copy is the same idea;
     /// Windows has no expiry, so this is the closest equivalent.
     /// </summary>
-    private void CopySecretToClipboard(string secret)
+    private void OnCopySecretKey(object sender, RoutedEventArgs args)
     {
+        CloseFlyout(sender);
+        if (FlyoutKey() is not { } key)
+        {
+            return;
+        }
         try
         {
             var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-            package.SetText(secret);
+            package.SetText(key.Secret);
             Clipboard.SetContentWithOptions(
                 package,
                 new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
         }
         catch (Exception ex)
         {
-            ShowError($"Couldn't copy to the clipboard: {ex.Message}");
+            // The clipboard can be held by another process; that is not worth
+            // taking the dialog down for.
+            ShowCopyError(CopyFeedback.Describe(ex));
+            return;
         }
-    }
-
-    /// <summary>Remember which row's confirmation is being shown.</summary>
-    private void OnConfirmFlyoutOpening(object? sender, object args) =>
-        _confirmKeyId = ((sender as FlyoutBase)?.Target as FrameworkElement)?.Tag as string;
-
-    private void OnCopySecretKey(object sender, RoutedEventArgs args)
-    {
-        CloseFlyout(sender);
-        if (ConfirmedKey() is { } key)
-        {
-            CopySecretToClipboard(key.Secret);
-        }
+        CopyFeedback.Flash(_flyoutButton);
     }
 
     private void OnDeleteKey(object sender, RoutedEventArgs args)
     {
         CloseFlyout(sender);
-        if (ConfirmedKey() is not { } key)
+        if (FlyoutKey() is not { } key)
         {
             return;
         }
@@ -213,20 +264,18 @@ public sealed partial class AuthKeysDialog : ContentDialog
             ShowError(error);
             return;
         }
+        // Whatever it said may have been about the key that is now gone.
+        MessageBar.IsOpen = false;
         Rebuild();
     }
 
-    /// <summary>The key a row's button belongs to (its Tag carries the key id).</summary>
-    private AuthKeyStore.Key? KeyFor(object sender) =>
-        sender is FrameworkElement { Tag: string id } ? _store.Find(id) : null;
-
     /// <summary>
-    /// The key the open confirmation belongs to. Says so rather than doing
-    /// nothing if the flyout could not be tied back to a row.
+    /// The key the open flyout belongs to. Says so rather than doing nothing if
+    /// the flyout could not be tied back to a row.
     /// </summary>
-    private AuthKeyStore.Key? ConfirmedKey()
+    private AuthKeyStore.Key? FlyoutKey()
     {
-        var key = _confirmKeyId is null ? null : _store.Find(_confirmKeyId);
+        var key = _store.Find(_flyoutButton?.Tag as string);
         if (key is null)
         {
             ShowError("That key is no longer in the list.");
@@ -235,8 +284,8 @@ public sealed partial class AuthKeysDialog : ContentDialog
     }
 
     /// <summary>
-    /// Dismiss the confirmation flyout the clicked button sits in. Only that
-    /// flyout's own popup is closed — the dialog itself is hosted in a popup too.
+    /// Dismiss the flyout the given element sits in. Only that flyout's own popup
+    /// is closed — the dialog itself is hosted in a popup too.
     /// </summary>
     private static void CloseFlyout(object sender)
     {
@@ -252,28 +301,23 @@ public sealed partial class AuthKeysDialog : ContentDialog
         }
     }
 
-    /// <summary>Copy to the clipboard; false (with the error shown) if it failed.</summary>
-    private bool CopyToClipboard(string value)
-    {
-        try
-        {
-            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-            package.SetText(value);
-            Clipboard.SetContent(package);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            // The clipboard can be held by another process; that is not worth
-            // taking the dialog down for.
-            ShowError($"Couldn't copy to the clipboard: {ex.Message}");
-            return false;
-        }
-    }
+    /// <summary>Enter going down, not repeating while held.</summary>
+    private static bool IsEnterPress(KeyRoutedEventArgs args) =>
+        args.Key == VirtualKey.Enter && !args.KeyStatus.WasKeyDown;
 
-    private void ShowError(string message)
+    // --- Messages ---------------------------------------------------------------
+
+    private void ShowCopyError(string reason) =>
+        ShowError($"Couldn't copy to the clipboard. Another app may be using it. Try again. ({reason})");
+
+    private void ShowError(string message) =>
+        ShowMessage(InfoBarSeverity.Error, "Can't do that", message);
+
+    private void ShowMessage(InfoBarSeverity severity, string title, string message)
     {
-        ErrorBar.Message = message;
-        ErrorBar.IsOpen = true;
+        MessageBar.Severity = severity;
+        MessageBar.Title = title;
+        MessageBar.Message = message;
+        MessageBar.IsOpen = true;
     }
 }
