@@ -28,18 +28,28 @@ internal static class CopyFeedback
         }
         catch (Exception ex)
         {
-            // A clipboard failure can carry an empty message; the HRESULT still
-            // names it (0x800401D0 is CLIPBRD_E_CANT_OPEN).
-            return string.IsNullOrWhiteSpace(ex.Message) ? $"error 0x{ex.HResult:X8}" : ex.Message;
+            return Describe(ex);
         }
         Flash(button);
         return null;
     }
 
-    /// <summary>Flash a check mark on a button whose content is a <see cref="FontIcon"/>.</summary>
+    /// <summary>
+    /// Why the clipboard refused. A clipboard failure can carry an empty message;
+    /// the HRESULT still names it (0x800401D0 is CLIPBRD_E_CANT_OPEN).
+    /// </summary>
+    public static string Describe(Exception ex) =>
+        string.IsNullOrWhiteSpace(ex.Message) ? $"error 0x{ex.HResult:X8}" : ex.Message;
+
+    /// <summary>
+    /// Flash a check mark on a button whose content is a <see cref="FontIcon"/>,
+    /// or a panel with one in front of a label.
+    /// </summary>
     public static async void Flash(Button? button)
     {
-        if (button?.Content is not FontIcon icon || icon.Glyph == CheckGlyph)
+        var icon = button?.Content as FontIcon
+            ?? (button?.Content as Panel)?.Children.OfType<FontIcon>().FirstOrDefault();
+        if (icon is null || icon.Glyph == CheckGlyph)
         {
             return;
         }

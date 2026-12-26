@@ -7,108 +7,164 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
     Title="Auth keys"
-    CloseButtonText="Done">
+    CloseButtonText="Done"
+    Opened="OnOpened">
 
-    <ScrollViewer>
-        <StackPanel Spacing="12" MinWidth="520">
+    <ContentDialog.Resources>
+        <!-- Wide enough for a whole public key ID (81 characters) on one line;
+             in a narrower window it wraps. -->
+        <x:Double x:Key="ContentDialogMaxWidth">700</x:Double>
+    </ContentDialog.Resources>
 
-            <InfoBar x:Name="ErrorBar" IsOpen="False" Severity="Error"
-                     IsClosable="True" Title="Can't do that" />
+    <!-- The dialog's full width whatever it shows, so it doesn't resize as
+         messages and fields come and go. It fits the smallest window. -->
+    <Grid MinWidth="650">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
-            <TextBlock TextWrapping="Wrap"
-                       Style="{ThemeResource CaptionTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="A profile authenticates with the key it selects. Add a key's public key ID to the server's authorized_clients file. Deleting a key here doesn't disconnect profiles already saved with it — re-save a profile to change the key it uses." />
+        <!-- Above the scrolling part, so the outcome of an action shows wherever
+             the list is scrolled to. Collapsed while closed, or its margin would
+             leave a gap. -->
+        <InfoBar x:Name="MessageBar" IsOpen="False" Margin="0,0,0,12"
+                 Visibility="{Binding IsOpen, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVisibility}}" />
 
-            <TextBlock x:Name="EmptyText" TextWrapping="Wrap" Visibility="Collapsed"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="No auth keys yet. Generate one below (or paste a secret key from another device), then add its public key ID to the server's authorized_clients file." />
+        <ScrollViewer Grid.Row="1">
+            <StackPanel Spacing="12" Padding="0,0,12,0">
 
-            <ListView x:Name="KeyList" SelectionMode="None" MaxHeight="280">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <Grid Padding="0,6" ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                <TextBlock TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Each profile signs in with one of these keys. The server accepts a key once its public key ID is in the server's authorized_clients file." />
 
-                            <StackPanel Grid.Column="0" Spacing="2">
-                                <!-- Renaming happens in place: the name commits on
-                                     Enter or when the box loses focus. -->
-                                <TextBox Text="{Binding Name}" Tag="{Binding Id}"
-                                         LostFocus="OnKeyNameLostFocus"
-                                         KeyDown="OnKeyNameKeyDown" />
-                                <!-- One trimmed line, copied whole with the button
-                                     (the caption style wraps). -->
-                                <TextBlock Text="{Binding PublicKeyId}"
-                                           FontFamily="Consolas"
-                                           Style="{ThemeResource CaptionTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                                           IsTextSelectionEnabled="True" />
-                            </StackPanel>
+                <TextBlock x:Name="EmptyText" TextWrapping="Wrap" Visibility="Collapsed"
+                           Text="No auth keys yet. Add one below." />
 
-                            <StackPanel Grid.Column="1" Orientation="Horizontal"
-                                        Spacing="4" VerticalAlignment="Top">
-                                <Button Tag="{Binding Id}" Click="OnCopyPublicKeyId"
-                                        ToolTipService.ToolTip="Copy public key ID">
-                                    <FontIcon Glyph="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="14" />
-                                </Button>
-                                <!-- A flyout's content does not reliably inherit the
-                                     row's DataContext, so the confirmations read
-                                     the key id off the button the flyout hangs on
-                                     (see OnConfirmFlyoutOpening) rather than
-                                     binding to it. -->
-                                <Button Tag="{Binding Id}" ToolTipService.ToolTip="Copy secret key">
-                                    <FontIcon Glyph="&#xE785;" FontFamily="Segoe MDL2 Assets" FontSize="14" />
-                                    <Button.Flyout>
-                                        <Flyout Opening="OnConfirmFlyoutOpening">
-                                            <StackPanel Spacing="8" MaxWidth="300">
-                                                <TextBlock TextWrapping="Wrap"
-                                                           Text="Anyone holding the secret key can connect as this key. Paste it into another device's key import." />
-                                                <Button Click="OnCopySecretKey" Content="Copy secret key" />
+                <ItemsControl x:Name="KeyList">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource CardStyle}" Padding="16,12">
+                                <Grid ColumnSpacing="8" RowSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap"
+                                               VerticalAlignment="Center"
+                                               Style="{ThemeResource BodyStrongTextBlockStyle}" />
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                Spacing="4" VerticalAlignment="Top">
+                                        <Button Tag="{Binding Id}" Click="OnCopyPublicKeyId"
+                                                AutomationProperties.Name="Copy public key ID">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                                                <TextBlock Text="Copy public key ID" />
                                             </StackPanel>
-                                        </Flyout>
-                                    </Button.Flyout>
-                                </Button>
-                                <Button Tag="{Binding Id}" ToolTipService.ToolTip="Delete key">
-                                    <FontIcon Glyph="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="14" />
-                                    <Button.Flyout>
-                                        <Flyout Opening="OnConfirmFlyoutOpening">
-                                            <StackPanel Spacing="8" MaxWidth="300">
-                                                <TextBlock TextWrapping="Wrap"
-                                                           Text="The secret key is removed from this device's key list. Profiles using it keep connecting with their own copy — edit one to point it at another key. The server keeps trusting the key until its public key ID is removed from the authorized_clients file." />
-                                                <Button Click="OnDeleteKey" Content="Delete key"
-                                                        Style="{ThemeResource AccentButtonStyle}" />
-                                            </StackPanel>
-                                        </Flyout>
-                                    </Button.Flyout>
-                                </Button>
-                            </StackPanel>
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                                        </Button>
+                                        <!-- A flyout's content does not reliably inherit the
+                                             row's DataContext, so the flyouts read the key id
+                                             off the button they hang on (see
+                                             OnKeyFlyoutOpening) rather than binding to it. -->
+                                        <Button Tag="{Binding Id}" VerticalAlignment="Stretch"
+                                                ToolTipService.ToolTip="Rename key"
+                                                AutomationProperties.Name="Rename key">
+                                            <FontIcon Glyph="&#xE70F;" FontSize="14" />
+                                            <Button.Flyout>
+                                                <Flyout Opening="OnRenameFlyoutOpening">
+                                                    <StackPanel Spacing="8" Width="280">
+                                                        <TextBox Header="Name" KeyDown="OnRenameKeyDown" />
+                                                        <TextBlock TextWrapping="Wrap" Visibility="Collapsed"
+                                                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                                                        <Button Click="OnRename" Content="Rename"
+                                                                Style="{ThemeResource AccentButtonStyle}" />
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                        <Button Tag="{Binding Id}" VerticalAlignment="Stretch"
+                                                ToolTipService.ToolTip="Copy secret key"
+                                                AutomationProperties.Name="Copy secret key">
+                                            <FontIcon Glyph="&#xE192;" FontSize="14" />
+                                            <Button.Flyout>
+                                                <Flyout Opening="OnKeyFlyoutOpening">
+                                                    <StackPanel Spacing="8" MaxWidth="300">
+                                                        <TextBlock TextWrapping="Wrap"
+                                                                   Text="Anyone holding the secret key can connect as this key. To use it on another device, enter it in that device's key list." />
+                                                        <Button Click="OnCopySecretKey" Content="Copy secret key" />
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                        <Button Tag="{Binding Id}" VerticalAlignment="Stretch"
+                                                ToolTipService.ToolTip="Delete key"
+                                                AutomationProperties.Name="Delete key">
+                                            <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                                            <Button.Flyout>
+                                                <Flyout Opening="OnKeyFlyoutOpening">
+                                                    <StackPanel Spacing="8" MaxWidth="300">
+                                                        <TextBlock TextWrapping="Wrap"
+                                                                   Text="The secret key is removed from this device's key list. Profiles using it keep connecting with their own copy — edit one to point it at another key. The server keeps trusting the key until its public key ID is removed from the authorized_clients file." />
+                                                        <Button Click="OnDeleteKey" Content="Delete key"
+                                                                Style="{ThemeResource AccentButtonStyle}" />
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </StackPanel>
 
-            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                                    <!-- Never trimmed, so it can be compared with the
+                                         server's file and log. -->
+                                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2"
+                                               Text="{Binding PublicKeyId}"
+                                               FontFamily="Consolas"
+                                               Style="{ThemeResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               TextWrapping="Wrap"
+                                               IsTextSelectionEnabled="True" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
 
-            <TextBlock Text="Add a key" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                <TextBlock Text="Add a key" Style="{StaticResource SectionHeaderStyle}" />
 
-            <TextBox x:Name="NewNameBox" Header="Name" PlaceholderText="e.g. this pc" />
+                <TextBox x:Name="NewNameBox" Header="Name" PlaceholderText="e.g. this pc"
+                         KeyDown="OnNewKeyKeyDown" />
 
-            <PasswordBox x:Name="NewSecretBox"
-                         Header="Secret key (leave blank to generate a new one)"
-                         PlaceholderText="mldsa87-sec:…" />
+                <RadioButtons x:Name="NewKeySource" MaxColumns="2" SelectedIndex="0"
+                              AutomationProperties.Name="Where the key comes from"
+                              SelectionChanged="OnNewKeySourceChanged">
+                    <x:String>Generate a new key</x:String>
+                    <x:String>Enter an existing key</x:String>
+                </RadioButtons>
 
-            <TextBlock TextWrapping="Wrap"
-                       Style="{ThemeResource CaptionTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="Paste a secret key generated elsewhere — copied from another device, or by &quot;flexaccess-keys generate-client-key&quot; — to reuse that identity. Names only exist in this app's key list." />
+                <StackPanel x:Name="ExistingKeyPanel" Spacing="4" Visibility="Collapsed">
+                    <PasswordBox x:Name="NewSecretBox" Header="Secret key"
+                                 PlaceholderText="mldsa87-sec:…"
+                                 KeyDown="OnNewKeyKeyDown" />
+                    <TextBlock TextWrapping="Wrap"
+                               Style="{ThemeResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="Copied from another device, or made by &quot;flexaccess-keys generate-client-key&quot;." />
+                </StackPanel>
 
-            <Button x:Name="AddKeyButton" Content="Add key" Click="OnAddKey"
-                    Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Left" />
+                <Button x:Name="AddKeyButton" Content="Generate key" Click="OnAddKey"
+                        Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Left" />
 
-        </StackPanel>
-    </ScrollViewer>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </ContentDialog>
