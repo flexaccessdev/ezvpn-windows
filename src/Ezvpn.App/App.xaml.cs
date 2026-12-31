@@ -12,12 +12,6 @@ public partial class App : Application
 {
     private const uint MbIconError = 0x10;
 
-    /// <summary>
-    /// The argument the sign-in start (the MSI's Run entry) passes: open to the
-    /// tray, not the window, and only when there is a profile to turn back on.
-    /// </summary>
-    public const string AtSignInArgument = "--at-sign-in";
-
     private MainWindow? _window;
 
     // Held for the process's life: one app per signed-in user (a mock run is
@@ -65,24 +59,13 @@ public partial class App : Application
                 ReportFatalStartup("ezvpn cannot start", ex.Message);
                 return;
             }
-            var atSignIn = Environment.GetCommandLineArgs().Skip(1).Contains(AtSignInArgument);
             var name = mock ? "ezvpn-app-mock" : "ezvpn-app";
             _instance = new Mutex(initiallyOwned: true, $@"Local\{name}", out var first);
             _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{name}-show");
             if (!first)
             {
-                // Already running (in the tray, say, since sign-in): show that
-                // one, unless this is the sign-in start itself.
-                if (!atSignIn)
-                {
-                    _showRequest.Set();
-                }
-                Exit();
-                return;
-            }
-            if (atSignIn && (mock || !TunnelsManager.HasProfileToResume()))
-            {
-                // Nothing was on when this user's last session ended.
+                // Already running (in the tray, say): show that one.
+                _showRequest.Set();
                 Exit();
                 return;
             }
@@ -99,10 +82,7 @@ public partial class App : Application
                 null,
                 Timeout.Infinite,
                 executeOnlyOnce: false);
-            if (!atSignIn)
-            {
-                _window.Activate();
-            }
+            _window.Activate();
         }
         catch (EzvpnException ex)
         {
