@@ -241,8 +241,9 @@ dotnet build installer/Ezvpn.Installer.wixproj -c Release -p:PublishDir="$(Resol
 Releases are built on demand (`.github/workflows/release.yml`, `workflow_dispatch`),
 like the sibling repos: the release is tagged `v<EzvpnAppVersion>` from
 `Directory.Build.props`, a run aborts if that tag already exists (so bump
-`EzvpnAppVersion` before each release), and it is a real release on `main`, a
-prerelease from any other branch. The release is created as a draft and
+`EzvpnAppVersion` before each release; it may carry a suffix, as in
+`0.0.37-alpha1`), and it is a real release on `main`, a prerelease from any other
+branch. The release is created as a draft and
 published, which creates the tag, only once the MSI is built and uploaded; a
 failed run leaves the draft, and the next run of that version replaces it. The
 asset is `ezvpn.msi`. It does **no** Rust /

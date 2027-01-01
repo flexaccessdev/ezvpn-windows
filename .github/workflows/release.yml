@@ -34,7 +34,9 @@ jobs:
         run: |
           $props = [xml](Get-Content Directory.Build.props)
           $version = "$($props.SelectSingleNode('//EzvpnAppVersion').InnerText)".Trim()
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Could not parse EzvpnAppVersion from Directory.Build.props (got '$version')" }
+          # A prerelease may carry a suffix (0.0.37-alpha1). It never reaches the MSI's
+          # numeric-only ProductVersion, which comes from the build time below.
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Could not parse EzvpnAppVersion from Directory.Build.props (got '$version')" }
           $tag = "v$version"
           if ("${{ github.ref }}" -ne "refs/heads/main") {
             $title = "Prerelease $tag"; $pre = "true"
